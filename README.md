@@ -47,7 +47,7 @@ Binds to `127.0.0.1` only by default, and **there is no authentication**: anythi
 
 Even on localhost, a web page open in your browser can try to reach a local server. Since 0.4.1 mazu-web rejects requests whose `Host` header is not `localhost`, `127.0.0.1`, or `::1` (DNS rebinding), and rejects state-changing requests (POST, PUT, PATCH, DELETE) whose `Origin` is not the page's own origin (cross-site requests). Before that, both were possible: a cross-site POST could trigger a checkpoint rollback, and a rebound hostname could reach every endpoint. If you deliberately serve it under another hostname, list it with `--allowed-host NAME` (repeatable); this is not recommended. Update to the latest release if you are on 0.4.0 or earlier.
 
-The terminal's own limits apply inside the browser too: the shell denylist is not a sandbox, `--shell-allowlist` only checks how a command starts, and in the Run tab `allow_shell` skips confirmation for shell commands while saved skills run without a prompt. See the core [SECURITY.md](https://github.com/turgutino/Mazu/blob/main/SECURITY.md).
+The terminal's own limits apply inside the browser too: the shell denylist is not a sandbox, `--shell-allowlist` only checks how a command starts, and in the Run tab `allow_shell` skips confirmation for shell commands and saved skills. See the core [SECURITY.md](https://github.com/turgutino/Mazu/blob/main/SECURITY.md).
 
 ## Development
 
