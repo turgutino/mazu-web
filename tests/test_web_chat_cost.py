@@ -160,3 +160,39 @@ def test_chat_max_cost_endpoint_updates_live_session(project, monkeypatch):
 
     # Clean up live background thread.
     client.delete(f"/api/chat/sessions/{sid}")
+
+
+def test_chat_switching_to_unpriced_model_warns_when_max_cost_is_active(project, monkeypatch):
+    monkeypatch.setattr(chat_session_module, "finalize_session", lambda *a, **k: None)
+    session = chat_session_module.ChatSession(
+        root=project, model="anthropic:claude-sonnet-5", shell_allowlist=None, max_cost=0.50,
+    )
+    try:
+        assert session._closed is False
+        session.set_model("local:unpriced-model")
+        session.close()
+        _, seen = _wait_for(session.outbox, "closed")
+    finally:
+        session.join(timeout=10)
+
+    assert session._closed is True
+    assert any(
+        e["type"] == "info" and "no pricing data" in e["text"] and "max_cost" in e["text"]
+        for e in seen
+    )
+
+
+def test_chat_set_max_cost_on_unpriced_model_warns_and_clears_limit(project, monkeypatch):
+    monkeypatch.setattr(chat_session_module, "finalize_session", lambda *a, **k: None)
+    session = chat_session_module.ChatSession(
+        root=project, model="local:unpriced-model", shell_allowlist=None, max_cost=None,
+    )
+    try:
+        session.set_max_cost(0.25)
+        assert session.max_cost is None
+        session.close()
+        _, seen = _wait_for(session.outbox, "closed")
+    finally:
+        session.join(timeout=10)
+
+    assert any(e["type"] == "info" and "no pricing data" in e["text"] for e in seen)

@@ -58,6 +58,7 @@ class ChatSession:
         self.auto_approve = auto_approve
         self.max_cost = max_cost
         self.cost_limit_reached = False
+        self._closed = False
 
         self.messages: list[dict] = list(resumed_messages) if resumed_messages else []
         # A resumed session reuses the SAME session_id (and therefore the same
@@ -106,6 +107,16 @@ class ChatSession:
         self.auto_approve = enabled
 
     def set_max_cost(self, max_cost: float | None) -> None:
+        if max_cost is not None and not self.cost_trackable:
+            self.outbox.put({
+                "type": "info",
+                "text": (
+                    f"no pricing data for '{self.resolved_model}' — max_cost can't be "
+                    "enforced for this model and will be ignored."
+                ),
+            })
+            self.max_cost = None
+            return
         self.max_cost = max_cost
 
     def set_model(self, model: str | None) -> None:
@@ -119,6 +130,14 @@ class ChatSession:
         provider_name, model_name = _split_model(model or default_model())
         self.resolved_model = f"{provider_name}:{model_name}"
         self.cost_trackable = estimate_cost(self.resolved_model, 0, 0) is not None
+        if self.max_cost is not None and not self.cost_trackable:
+            self.outbox.put({
+                "type": "info",
+                "text": (
+                    f"switched to '{self.resolved_model}' which has no pricing data — "
+                    "max_cost can't be enforced while using this model."
+                ),
+            })
 
     def close(self) -> None:
         self._closed = True
