@@ -434,6 +434,17 @@ def create_app(
 
     # -- chat -----------------------------------------------------------
 
+    def _parse_max_cost(raw):
+        if raw is None or raw == "":
+            return None, None
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            return None, "max_cost must be a positive number."
+        if val <= 0:
+            return None, "max_cost must be a positive number."
+        return val, None
+
     @app.post("/api/chat/start")
     def chat_start():
         # Optional {"resume": "<session_id>"} body -- lets the browser survive a
@@ -448,12 +459,15 @@ def create_app(
         body = request.get_json(silent=True) or {}
         resume_session_id = body.get("resume")
         auto_approve = bool(body.get("auto_approve", False))
+        max_cost, max_cost_err = _parse_max_cost(body.get("max_cost"))
+        if max_cost_err is not None:
+            return jsonify({"error": max_cost_err}), 400
         if resume_session_id:
             existing = chat_sessions.get(resume_session_id)
             if existing is not None:
                 return jsonify({
                     "session_id": existing.session_id, "model": existing.resolved_model, "reconnected": True,
-                    "auto_approve": existing.auto_approve,
+                    "auto_approve": existing.auto_approve, "max_cost": existing.max_cost,
                 })
             chat_store = ChatStore(_chat_db_path())
             resumed_messages = chat_store.get_messages(resume_session_id)
@@ -473,21 +487,23 @@ def create_app(
             resume_model = model or (stored_session["model"] if stored_session else None)
             session = ChatSession(
                 root=project["root"], model=resume_model, shell_allowlist=shell_allowlist,
-                session_id=resume_session_id, resumed_messages=resumed_messages, auto_approve=auto_approve,
+                session_id=resume_session_id, resumed_messages=resumed_messages,
+                auto_approve=auto_approve, max_cost=max_cost,
             )
             chat_sessions[session.session_id] = session
             return jsonify({
                 "session_id": session.session_id, "model": session.resolved_model, "reconnected": False,
-                "auto_approve": session.auto_approve,
+                "auto_approve": session.auto_approve, "max_cost": session.max_cost,
             })
 
         session = ChatSession(
-            root=project["root"], model=model, shell_allowlist=shell_allowlist, auto_approve=auto_approve,
+            root=project["root"], model=model, shell_allowlist=shell_allowlist,
+            auto_approve=auto_approve, max_cost=max_cost,
         )
         chat_sessions[session.session_id] = session
         return jsonify({
             "session_id": session.session_id, "model": session.resolved_model,
-            "auto_approve": session.auto_approve,
+            "auto_approve": session.auto_approve, "max_cost": session.max_cost,
         })
 
     @app.get("/api/chat/sessions")
@@ -565,6 +581,18 @@ def create_app(
         enabled = bool((request.get_json(silent=True) or {}).get("enabled", False))
         session.set_auto_approve(enabled)
         return jsonify({"ok": True, "auto_approve": session.auto_approve})
+
+    @app.post("/api/chat/<session_id>/max_cost")
+    def chat_set_max_cost(session_id: str):
+        session = chat_sessions.get(session_id)
+        if session is None:
+            return jsonify({"error": "unknown session"}), 404
+        raw = (request.get_json(silent=True) or {}).get("max_cost")
+        val, err = _parse_max_cost(raw)
+        if err is not None:
+            return jsonify({"error": err}), 400
+        session.set_max_cost(val)
+        return jsonify({"ok": True, "max_cost": session.max_cost})
 
     @app.post("/api/chat/<session_id>/model")
     def chat_set_model(session_id: str):

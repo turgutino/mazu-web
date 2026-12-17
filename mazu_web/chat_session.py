@@ -46,6 +46,7 @@ class ChatSession:
         session_id: str | None = None,
         resumed_messages: list[dict] | None = None,
         auto_approve: bool = False,
+        max_cost: float | None = None,
     ) -> None:
         self.session_id = session_id or str(uuid.uuid4())
         self.root = root
@@ -55,6 +56,8 @@ class ChatSession:
         # just a constructor default -- so a user can flip it mid-conversation the
         # same way terminal `mazu chat`'s /auto command does.
         self.auto_approve = auto_approve
+        self.max_cost = max_cost
+        self.cost_limit_reached = False
 
         self.messages: list[dict] = list(resumed_messages) if resumed_messages else []
         # A resumed session reuses the SAME session_id (and therefore the same
@@ -101,6 +104,9 @@ class ChatSession:
 
     def set_auto_approve(self, enabled: bool) -> None:
         self.auto_approve = enabled
+
+    def set_max_cost(self, max_cost: float | None) -> None:
+        self.max_cost = max_cost
 
     def set_model(self, model: str | None) -> None:
         """Changes the model this session's remaining turns use, effective from the
@@ -153,8 +159,39 @@ class ChatSession:
         self.registry = build_registry(
             self.root, self.memory_store, self.global_memory_store, self.skill_manager, self.session_id
         )
+        if self.max_cost is not None and not self.cost_trackable:
+            self.outbox.put({
+                "type": "info",
+                "text": (
+                    f"no pricing data for '{self.resolved_model}' — max_cost can't be "
+                    "enforced for this model and will be ignored."
+                ),
+            })
+            self.max_cost = None
+        else:
+            self.total_cost = self.usage_store.summary(session_id=self.session_id)["total_cost"]
         try:
+            if self.max_cost is not None and self.total_cost >= self.max_cost:
+                self.cost_limit_reached = True
+                self.outbox.put({
+                    "type": "cost_limit",
+                    "text": f"Stopping: this chat session has already reached max_cost (${self.max_cost:.4f}).",
+                    "total_cost": self.total_cost,
+                    "max_cost": self.max_cost,
+                })
+                return
             while True:
+                if self.max_cost is not None:
+                    self.total_cost = self.usage_store.summary(session_id=self.session_id)["total_cost"]
+                    if self.total_cost >= self.max_cost:
+                        self.cost_limit_reached = True
+                        self.outbox.put({
+                            "type": "cost_limit",
+                            "text": f"Stopping: chat session reached max_cost (${self.max_cost:.4f}).",
+                            "total_cost": self.total_cost,
+                            "max_cost": self.max_cost,
+                        })
+                        return
                 item = self.inbox.get()
                 if item == "__mazu_web_close__":
                     return
@@ -164,11 +201,26 @@ class ChatSession:
                 if not user_input.strip() and not images and not files:
                     continue
                 self._handle_message(user_input, images, files)
+                if self.cost_limit_reached:
+                    return
         finally:
             finalize_session(
                 self.memory_store, self.session_id, self.messages,
                 model=self.model, usage_store=self.usage_store,
+                skip_extraction=self.cost_limit_reached,
             )
+            summary = self.usage_store.summary(session_id=self.session_id)
+            self.total_cost = summary["total_cost"]
+            if summary["total_calls"]:
+                cost = f"~${summary['total_cost']:.4f}"
+                qualifier = " (lower bound; some model prices are unknown)" if summary["has_unpriced_calls"] else ""
+                self.outbox.put({
+                    "type": "session_usage",
+                    "text": f"final session total, including memory and compaction: {cost}{qualifier}",
+                    "total_cost": summary["total_cost"],
+                    "total_calls": summary["total_calls"],
+                    "has_unpriced_calls": summary["has_unpriced_calls"],
+                })
             self.global_memory_store.close()
             self.usage_store.close()
             self.action_log_store.close()
@@ -253,6 +305,17 @@ class ChatSession:
     def _run_until_done(self, messages_before_turn: list[dict]) -> None:
         provider_name, model_name = _split_model(self.resolved_model)
         while True:
+            if self.max_cost is not None:
+                self.total_cost = self.usage_store.summary(session_id=self.session_id)["total_cost"]
+                if self.total_cost >= self.max_cost:
+                    self.cost_limit_reached = True
+                    self.outbox.put({
+                        "type": "cost_limit",
+                        "text": f"Stopping before another model call: chat limit ${self.max_cost:.4f} reached.",
+                        "total_cost": self.total_cost,
+                        "max_cost": self.max_cost,
+                    })
+                    return
             on_compacted = extract_memories_on_compaction(
                 self.memory_store, self.session_id, self.model, usage_store=self.usage_store
             )
@@ -260,6 +323,17 @@ class ChatSession:
                 self.messages, self.model, usage_store=self.usage_store,
                 session_id=self.session_id, on_compacted=on_compacted,
             )
+            if self.max_cost is not None:
+                self.total_cost = self.usage_store.summary(session_id=self.session_id)["total_cost"]
+                if self.total_cost >= self.max_cost:
+                    self.cost_limit_reached = True
+                    self.outbox.put({
+                        "type": "cost_limit",
+                        "text": f"Stopping before another model call: chat limit ${self.max_cost:.4f} reached after compaction.",
+                        "total_cost": self.total_cost,
+                        "max_cost": self.max_cost,
+                    })
+                    return
             if compacted:
                 self.messages[:] = new_messages
                 self.outbox.put({
@@ -292,6 +366,17 @@ class ChatSession:
                     self.messages, self.model, usage_store=self.usage_store,
                     session_id=self.session_id, on_compacted=on_compacted,
                 )
+                if self.max_cost is not None:
+                    self.total_cost = self.usage_store.summary(session_id=self.session_id)["total_cost"]
+                    if self.total_cost >= self.max_cost:
+                        self.cost_limit_reached = True
+                        self.outbox.put({
+                            "type": "cost_limit",
+                            "text": f"Stopping before retry: chat limit ${self.max_cost:.4f} reached after compaction.",
+                            "total_cost": self.total_cost,
+                            "max_cost": self.max_cost,
+                        })
+                        return
                 try:
                     response = run_turn_stream(
                         self.messages, self.system_prompt, self.registry.schemas(),
@@ -328,12 +413,38 @@ class ChatSession:
                     "chat", self.session_id, provider_name, model_name, input_tokens, output_tokens, step_cost,
                     cache_read_tokens=cache_read_tokens or None, cache_write_tokens=cache_write_tokens or None,
                 )
+                if self.max_cost is not None:
+                    self.total_cost = self.usage_store.summary(session_id=self.session_id)["total_cost"]
             self.outbox.put({
                 "type": "usage",
                 "text": summarize_usage(usage),
                 "step_cost": step_cost,
                 "total_cost": self.total_cost if step_cost is not None else None,
             })
+
+            if self.max_cost is not None and self.total_cost >= self.max_cost:
+                if response.stop_reason == "tool_use":
+                    tool_results = [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": block["id"],
+                            "content": "Not run because the chat session reached its max_cost limit.",
+                            "is_error": True,
+                        }
+                        for block in response.content if block["type"] == "tool_use"
+                    ]
+                    self.messages.append({"role": "user", "content": tool_results})
+                    self.chat_store.append_message(
+                        self.session_id, "user", tool_results, model=self.resolved_model
+                    )
+                self.cost_limit_reached = True
+                self.outbox.put({
+                    "type": "cost_limit",
+                    "text": f"Stopping: chat session reached max_cost (${self.max_cost:.4f}).",
+                    "total_cost": self.total_cost,
+                    "max_cost": self.max_cost,
+                })
+                return
 
             if response.stop_reason != "tool_use":
                 self.outbox.put({"type": "turn_done"})

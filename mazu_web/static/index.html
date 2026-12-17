@@ -399,6 +399,10 @@
       <label id="auto-approve-label" style="font-size:12px; display:flex; align-items:center; gap:6px; cursor:pointer;" title="Run shell commands and file/skill deletions without asking for confirmation each turn.">
         <input type="checkbox" id="auto-approve-toggle"> <span data-i18n="chat_auto_approve">Auto-approve</span>
       </label>
+      <label id="chat-max-cost-label" style="font-size:12px; display:flex; align-items:center; gap:6px;" title="Optional estimated USD spend limit for this chat session (leave blank for unlimited).">
+        <span>Max $</span>
+        <input type="number" id="chat-max-cost" min="0" step="0.05" placeholder="unlimited" style="width:82px; padding:2px 6px; font-size:12px;">
+      </label>
     </div>
     <div id="chat-log"></div>
     <div id="chat-input-row">
@@ -1838,6 +1842,8 @@ async function startSession(resumeId) {
   if (chatEventSource) { chatEventSource.close(); chatEventSource = null; }
   const body = resumeId ? {resume: resumeId} : {};
   body.auto_approve = $('#auto-approve-toggle').checked;
+  const rawMaxCost = ($('#chat-max-cost')?.value || '').trim();
+  if (rawMaxCost !== '') body.max_cost = parseFloat(rawMaxCost);
   const res = await fetch('/api/chat/start', {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
   });
@@ -1854,6 +1860,7 @@ async function startSession(resumeId) {
   localStorage.setItem(CHAT_SESSION_STORAGE_KEY, sessionId);
   $('#model-badge').textContent = data.model;
   $('#auto-approve-toggle').checked = !!data.auto_approve;
+  if ($('#chat-max-cost')) $('#chat-max-cost').value = data.max_cost != null ? String(data.max_cost) : '';
   if (resumeId) {
     const history = await (await fetch(`/api/chat/sessions/${sessionId}/messages`)).json();
     renderMessageHistory(history);
@@ -1890,6 +1897,11 @@ async function startSession(resumeId) {
     } else if (event.type === 'error') {
       currentAssistantEl = null;
       appendMsg('error', `[error] ${event.text}`);
+    } else if (event.type === 'cost_limit') {
+      currentAssistantEl = null;
+      appendMsg('error', `[cost] ${event.text}`);
+    } else if (event.type === 'session_usage') {
+      appendMsg('system', `[usage] ${event.text}`);
     } else if (event.type === 'turn_done') {
       currentAssistantEl = null;
     }
@@ -2053,6 +2065,16 @@ $('#auto-approve-toggle').addEventListener('change', async (e) => {
   await fetch(`/api/chat/${sessionId}/auto_approve`, {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({enabled: e.target.checked}),
+  });
+});
+
+$('#chat-max-cost')?.addEventListener('change', async (e) => {
+  if (!sessionId) return;
+  const raw = e.target.value.trim();
+  const max_cost = raw === '' ? null : parseFloat(raw);
+  await fetch(`/api/chat/${sessionId}/max_cost`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({max_cost}),
   });
 });
 

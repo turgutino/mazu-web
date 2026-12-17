@@ -1,0 +1,162 @@
+"""Tests for chat session max_cost enforcement and final session spend reporting
+in mazu-web (parity with terminal `mazu chat --max-cost`).
+"""
+
+import subprocess
+import time
+
+import pytest
+
+import mazu_web.chat_session as chat_session_module
+from mazu.llm.types import AgentResponse
+from mazu_web.app import create_app
+
+
+@pytest.fixture()
+def project(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+    (tmp_path / ".mazu").mkdir(exist_ok=True)
+    (tmp_path / "app.py").write_text("print('hello')\n")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=tmp_path, check=True, capture_output=True)
+    return tmp_path
+
+
+def _wait_for(outbox, event_type, timeout=20):
+    deadline = time.time() + timeout
+    seen = []
+    while time.time() < deadline:
+        event = outbox.get(timeout=deadline - time.time())
+        seen.append(event)
+        if event["type"] == event_type:
+            return event, seen
+    raise AssertionError(f"never saw {event_type}, saw {seen}")
+
+
+def test_chat_start_rejects_invalid_max_cost(project):
+    app = create_app(project, "anthropic:claude-sonnet-5", None)
+    client = app.test_client()
+    for bad in (0, -1, "not-a-number"):
+        res = client.post("/api/chat/start", json={"max_cost": bad})
+        assert res.status_code == 400
+
+
+def test_chat_max_cost_stops_session_skips_extraction_and_emits_session_usage(project, monkeypatch):
+    finalize_calls = []
+
+    def _fake_finalize(*args, **kwargs):
+        finalize_calls.append(kwargs)
+
+    # anthropic:claude-sonnet-5 is $3/1M input, $15/1M output -> 100k input = $0.30
+    def _expensive_stream(messages, system, tools, on_delta, model=None):
+        on_delta("done")
+        return AgentResponse(
+            stop_reason="end_turn",
+            content=[{"type": "text", "text": "done"}],
+            usage={"input_tokens": 100_000, "output_tokens": 1_000},
+        )
+
+    monkeypatch.setattr(chat_session_module, "run_turn_stream", _expensive_stream)
+    monkeypatch.setattr(chat_session_module, "finalize_session", _fake_finalize)
+
+    session = chat_session_module.ChatSession(
+        root=project, model="anthropic:claude-sonnet-5", shell_allowlist=None, max_cost=0.10,
+    )
+    try:
+        session.send("hello")
+        _, seen = _wait_for(session.outbox, "closed")
+    finally:
+        session.join(timeout=10)
+
+    types = [e["type"] for e in seen]
+    assert "cost_limit" in types
+    assert "session_usage" in types
+    assert types.index("cost_limit") < types.index("session_usage") < types.index("closed")
+    assert finalize_calls and finalize_calls[0]["skip_extraction"] is True
+
+
+def test_chat_max_cost_blocks_tool_execution_after_crossing_limit(project, monkeypatch):
+    monkeypatch.setattr(chat_session_module, "finalize_session", lambda *a, **k: None)
+
+    def _tool_use_stream(messages, system, tools, on_delta, model=None):
+        return AgentResponse(
+            stop_reason="tool_use",
+            content=[{"type": "tool_use", "id": "tu_1", "name": "list_dir", "input": {"path": "."}}],
+            usage={"input_tokens": 100_000, "output_tokens": 1_000},
+        )
+
+    monkeypatch.setattr(chat_session_module, "run_turn_stream", _tool_use_stream)
+
+    session = chat_session_module.ChatSession(
+        root=project, model="anthropic:claude-sonnet-5", shell_allowlist=None, max_cost=0.10,
+    )
+    try:
+        session.send("list files")
+        _, seen = _wait_for(session.outbox, "closed")
+    finally:
+        session.join(timeout=10)
+
+    assert any(e["type"] == "cost_limit" for e in seen)
+    # Synthetic error tool_result must be appended so history stays valid for APIs.
+    last_msg = session.messages[-1]
+    assert last_msg["role"] == "user"
+    assert last_msg["content"][0]["type"] == "tool_result"
+    assert last_msg["content"][0]["is_error"] is True
+
+
+def test_chat_max_cost_ignored_with_warning_for_unpriced_model(project, monkeypatch):
+    monkeypatch.setattr(chat_session_module, "finalize_session", lambda *a, **k: None)
+
+    def _ok_stream(messages, system, tools, on_delta, model=None):
+        on_delta("hi")
+        return AgentResponse(
+            stop_reason="end_turn",
+            content=[{"type": "text", "text": "hi"}],
+            usage={"input_tokens": 100, "output_tokens": 10},
+        )
+
+    monkeypatch.setattr(chat_session_module, "run_turn_stream", _ok_stream)
+
+    session = chat_session_module.ChatSession(
+        root=project, model="local:unpriced-model", shell_allowlist=None, max_cost=0.05,
+    )
+    try:
+        session.send("hi")
+        _, seen = _wait_for(session.outbox, "turn_done")
+        session.close()
+        _, tail = _wait_for(session.outbox, "closed")
+    finally:
+        session.join(timeout=10)
+
+    assert any(e["type"] == "info" and "no pricing data" in e["text"] for e in seen)
+    assert session.max_cost is None
+    assert any(e["type"] == "session_usage" and e["has_unpriced_calls"] is True for e in tail)
+
+
+def test_chat_max_cost_endpoint_updates_live_session(project, monkeypatch):
+    monkeypatch.setattr(chat_session_module, "finalize_session", lambda *a, **k: None)
+    app = create_app(project, "anthropic:claude-sonnet-5", None)
+    client = app.test_client()
+
+    start = client.post("/api/chat/start", json={"max_cost": 0.25}).get_json()
+    sid = start["session_id"]
+    assert start["max_cost"] == 0.25
+
+    res = client.post(f"/api/chat/{sid}/max_cost", json={"max_cost": 0.50})
+    assert res.status_code == 200
+    assert res.get_json()["max_cost"] == 0.50
+
+    bad = client.post(f"/api/chat/{sid}/max_cost", json={"max_cost": -2})
+    assert bad.status_code == 400
+
+    cleared = client.post(f"/api/chat/{sid}/max_cost", json={"max_cost": None})
+    assert cleared.status_code == 200
+    assert cleared.get_json()["max_cost"] is None
+
+    # Clean up live background thread.
+    client.delete(f"/api/chat/sessions/{sid}")
