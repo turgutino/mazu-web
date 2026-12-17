@@ -399,9 +399,9 @@
       <label id="auto-approve-label" style="font-size:12px; display:flex; align-items:center; gap:6px; cursor:pointer;" title="Run shell commands and file/skill deletions without asking for confirmation each turn.">
         <input type="checkbox" id="auto-approve-toggle"> <span data-i18n="chat_auto_approve">Auto-approve</span>
       </label>
-      <label id="chat-max-cost-label" style="font-size:12px; display:flex; align-items:center; gap:6px;" title="Optional estimated USD spend limit for this chat session (leave blank for unlimited).">
-        <span>Max $</span>
-        <input type="number" id="chat-max-cost" min="0" step="0.05" placeholder="unlimited" style="width:82px; padding:2px 6px; font-size:12px;">
+      <label id="chat-max-cost-label" style="font-size:12px; display:flex; align-items:center; gap:6px;" data-i18n-title="chat_max_cost_title" title="Optional estimated USD spend limit for this chat session (leave blank for unlimited).">
+        <span data-i18n="chat_max_cost">Max $</span>
+        <input type="number" id="chat-max-cost" min="0" step="0.05" data-i18n-placeholder="chat_max_cost_placeholder" placeholder="unlimited" style="width:82px; padding:2px 6px; font-size:12px;">
       </label>
     </div>
     <div id="chat-log"></div>
@@ -772,7 +772,7 @@ const TRANSLATIONS = {
     status_agent: 'agent', status_model: 'model', status_project: 'project',
     init_banner_text: "This directory isn't a Mazu project yet.", init_banner_btn: 'Initialize now',
 
-    chat_new: '+ New chat', chat_auto_approve: 'Auto-approve', chat_placeholder: 'Describe a task...', chat_send: 'Send',
+    chat_new: '+ New chat', chat_auto_approve: 'Auto-approve', chat_max_cost: 'Max $', chat_max_cost_placeholder: 'unlimited', chat_max_cost_title: 'Optional estimated USD spend limit for this chat session (leave blank for unlimited).', chat_placeholder: 'Describe a task...', chat_send: 'Send',
     chat_model_loading: 'Loading models...', chat_model_none: 'No model configured',
     chat_model_current_suffix: '(current)', chat_model_select_title: "Active model for new messages -- shared with the Config page's default_model.",
     chat_effort_default: 'default', chat_effort_select_title: 'Reasoning effort -- supported by Anthropic, OpenAI reasoning models, and Gemini. DeepSeek and local models ignore this.',
@@ -956,7 +956,7 @@ const TRANSLATIONS = {
     status_agent: 'agent', status_model: 'model', status_project: 'layihə',
     init_banner_text: 'Bu qovluq hələ Mazu layihəsi deyil.', init_banner_btn: 'İndi başlat',
 
-    chat_new: '+ Yeni söhbət', chat_auto_approve: 'Avtomatik təsdiq', chat_placeholder: 'Tapşırığı təsvir edin...', chat_send: 'Göndər',
+    chat_new: '+ Yeni söhbət', chat_auto_approve: 'Avtomatik təsdiq', chat_max_cost: 'Maks $', chat_max_cost_placeholder: 'limitsiz', chat_max_cost_title: 'Bu söhbət sessiyası üçün təxmini USD xərc limiti (limitsiz üçün boş saxlayın).', chat_placeholder: 'Tapşırığı təsvir edin...', chat_send: 'Göndər',
 
     run_title: 'İşə sal', run_hint: 'Bir dəfəlik avtonom tapşırıq (mazu run)',
     run_task_label: 'Tapşırıq (boş buraxın ki, aşağıdakı Davam etdən istifadə edilsin)', run_task_placeholder: 'parser.py-dəki xətanı düzəlt',
@@ -1125,7 +1125,7 @@ const TRANSLATIONS = {
     status_agent: '代理', status_model: '模型', status_project: '项目',
     init_banner_text: '此目录还不是 Mazu 项目。', init_banner_btn: '立即初始化',
 
-    chat_new: '+ 新对话', chat_auto_approve: '自动批准', chat_placeholder: '描述一个任务...', chat_send: '发送',
+    chat_new: '+ 新对话', chat_auto_approve: '自动批准', chat_max_cost: '上限 $', chat_max_cost_placeholder: '无限制', chat_max_cost_title: '本次对话的可选预估美元费用上限（留空表示无限制）。', chat_placeholder: '描述一个任务...', chat_send: '发送',
     chat_model_loading: '正在加载模型...', chat_model_none: '尚未配置模型',
     chat_model_current_suffix: '（当前）', chat_model_select_title: '新消息使用的模型 -- 与 Config 页面的 default_model 共用同一份配置。',
     chat_effort_default: '默认', chat_effort_select_title: '推理强度 -- 仅 Anthropic、OpenAI 推理模型和 Gemini 支持。DeepSeek 和本地模型会忽略此设置。',
@@ -2072,10 +2072,14 @@ $('#chat-max-cost')?.addEventListener('change', async (e) => {
   if (!sessionId) return;
   const raw = e.target.value.trim();
   const max_cost = raw === '' ? null : parseFloat(raw);
-  await fetch(`/api/chat/${sessionId}/max_cost`, {
+  const res = await fetch(`/api/chat/${sessionId}/max_cost`, {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({max_cost}),
   });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    appendMsg('error', `[cost] ${data.error || 'Invalid max_cost value.'}`);
+  }
 });
 
 $('#chat-send').addEventListener('click', sendMessage);
