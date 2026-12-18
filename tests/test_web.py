@@ -310,6 +310,12 @@ def test_router_stats_endpoint_reports_no_history_and_lists_task_types(project):
 
 def test_index_serves_the_static_page(project):
     app = create_app(project, None, None)
-    res = app.test_client().get("/")
+    client = app.test_client()
+    res = client.get("/")
     assert res.status_code == 200
     assert b"mazu web" in res.data
+    assert b"/static/styles.css" in res.data
+
+    css = client.get("/static/styles.css")
+    assert css.status_code == 200
+    assert b"--accent:" in css.data

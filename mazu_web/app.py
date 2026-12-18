@@ -279,7 +279,15 @@ def create_app(
 
     @app.get("/")
     def index():
-        return send_from_directory(STATIC_DIR, "index.html")
+        resp = send_from_directory(STATIC_DIR, "index.html")
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.get("/static/<path:filename>")
+    def static_asset(filename: str):
+        resp = send_from_directory(STATIC_DIR, filename)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     # -- status / init / setup ---------------------------------------------
 
