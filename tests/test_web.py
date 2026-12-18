@@ -66,7 +66,8 @@ def test_reasoning_effort_support_is_model_precise_for_openai(project):
     client = app.test_client()
     assert client.get("/api/providers/reasoning-effort-support?model=openai:o3-mini").get_json() == {"supported": True}
     assert client.get("/api/providers/reasoning-effort-support?model=openai:gpt-4o").get_json() == {"supported": False}
-    assert client.get("/api/providers/reasoning-effort-support?model=deepseek:deepseek-chat").get_json() == {"supported": False}
+    assert client.get("/api/providers/reasoning-effort-support?model=deepseek:deepseek-chat").get_json() == {"supported": True}
+    assert client.get("/api/providers/reasoning-effort-support?model=local:llama3").get_json() == {"supported": False}
     assert client.get("/api/providers/reasoning-effort-support?model=anthropic:claude-sonnet-5").get_json() == {"supported": True}
 
 
