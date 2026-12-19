@@ -20,6 +20,7 @@ from mazu.memory.store import MemoryStore
 from mazu.runs.router import suggest_model
 from mazu.runs.store import RunStore
 from mazu.skills.manager import SkillManager
+from mazu.tools.base import ToolLoopGuard
 from mazu.tools.shell import denylist_reason, is_allowed_by_shell_allowlist
 from mazu.usage.store import UsageStore
 
@@ -409,6 +410,7 @@ class ChatSession:
 
     def _run_until_done(self, messages_before_turn: list[dict]) -> None:
         provider_name, model_name = _split_model(self.resolved_model)
+        loop_guard = ToolLoopGuard()
         while True:
             if self.max_cost is not None:
                 self.total_cost = self.usage_store.summary(session_id=self.session_id)["total_cost"]
@@ -601,13 +603,37 @@ class ChatSession:
                 self.outbox.put({"type": "turn_done"})
                 return
 
-            tool_results = self._execute_tools(response)
+            if not loop_guard.next_round_allowed():
+                tool_results = [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": block["id"],
+                        "content": (
+                            f"Stopped: reached the per-turn limit of {loop_guard.max_rounds} tool rounds. "
+                            "Summarize progress for the user or ask how to proceed."
+                        ),
+                        "is_error": True,
+                    }
+                    for block in response.content if block["type"] == "tool_use"
+                ]
+                self.messages.append({"role": "user", "content": tool_results})
+                self.chat_store.append_message(
+                    self.session_id, "user", tool_results, model=self.resolved_model
+                )
+                self.outbox.put({
+                    "type": "error",
+                    "text": f"Stopped after {loop_guard.max_rounds} tool rounds in one turn to prevent a runaway loop.",
+                })
+                self.outbox.put({"type": "turn_done"})
+                return
+
+            tool_results = self._execute_tools(response, loop_guard)
             self.messages.append({"role": "user", "content": tool_results})
             self.chat_store.append_message(
                 self.session_id, "user", tool_results, model=self.resolved_model
             )
 
-    def _execute_tools(self, response) -> list[dict]:
+    def _execute_tools(self, response, loop_guard: ToolLoopGuard | None = None) -> list[dict]:
         tool_results = []
         for block in response.content:
             if block["type"] != "tool_use":
@@ -661,12 +687,16 @@ class ChatSession:
                         continue
 
             result = tool.handler(block["input"])
+            safe_output = (
+                loop_guard.process_result(tool.name, block["input"], result.content, result.is_error)
+                if loop_guard is not None else result.content
+            )
             record_action(
                 self.action_log_store, self.session_id, "chat", tool.name, block["input"],
-                "error" if result.is_error else "ok", result.content,
+                "error" if result.is_error else "ok", safe_output,
             )
             tool_results.append({
                 "type": "tool_result", "tool_use_id": block["id"],
-                "content": result.content, "is_error": result.is_error,
+                "content": safe_output, "is_error": result.is_error,
             })
         return tool_results
