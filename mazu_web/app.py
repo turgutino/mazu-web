@@ -534,6 +534,12 @@ def create_app(
         chat_store.close()
         return jsonify(messages)
 
+    @app.get("/api/chat/sessions/<session_id>/usage-notes")
+    def get_chat_session_usage_notes(session_id: str):
+        from mazu_web.chat_session import load_chat_usage_notes
+
+        return jsonify(load_chat_usage_notes(_chat_db_path(), session_id))
+
     @app.delete("/api/chat/sessions/<session_id>")
     def delete_chat_session(session_id: str):
         db_path = _chat_db_path()
@@ -1053,6 +1059,30 @@ def create_app(
         summary = usage_store.summary(since_days=since_days)
         usage_store.close()
         return jsonify(summary)
+
+    @app.post("/api/usage/clear")
+    def clear_usage():
+        usage_store = UsageStore(_usage_db_path())
+        cleared = usage_store.clear()
+        usage_store.close()
+        return jsonify({"ok": True, "cleared": cleared})
+
+    @app.get("/api/providers/deepseek/balance")
+    def deepseek_balance():
+        from mazu.llm.errors import MazuAPIError, MazuAuthError
+        from mazu.llm.providers.deepseek_provider import DeepSeekProvider
+
+        try:
+            data = DeepSeekProvider().get_balance()
+            return jsonify({
+                "configured": True,
+                "is_available": bool(data.get("is_available")),
+                "balance_infos": data.get("balance_infos") or [],
+            })
+        except MazuAuthError as e:
+            return jsonify({"configured": False, "error": str(e)})
+        except MazuAPIError as e:
+            return jsonify({"configured": True, "error": str(e), "balance_infos": []})
 
     # -- action log -------------------------------------------------------
 

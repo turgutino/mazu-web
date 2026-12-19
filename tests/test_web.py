@@ -320,3 +320,51 @@ def test_index_serves_the_static_page(project):
     css = client.get("/static/styles.css")
     assert css.status_code == 200
     assert b"--accent:" in css.data
+
+
+def test_deepseek_balance_endpoint_reports_unconfigured_and_live_balance(project, monkeypatch):
+    from mazu.llm.providers.deepseek_provider import DeepSeekProvider
+
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    app = create_app(project, None, None)
+    client = app.test_client()
+
+    unconf = client.get("/api/providers/deepseek/balance").get_json()
+    assert unconf["configured"] is False
+
+    monkeypatch.setattr(
+        DeepSeekProvider,
+        "get_balance",
+        lambda self: {
+            "is_available": True,
+            "balance_infos": [
+                {
+                    "currency": "USD",
+                    "total_balance": "4.82",
+                    "granted_balance": "0.00",
+                    "topped_up_balance": "4.82",
+                }
+            ],
+        },
+    )
+    live = client.get("/api/providers/deepseek/balance").get_json()
+    assert live["configured"] is True
+    assert live["is_available"] is True
+    assert live["balance_infos"][0]["total_balance"] == "4.82"
+
+
+def test_usage_clear_endpoint_resets_local_usage_log(project):
+    from mazu.usage.store import UsageStore
+
+    store = UsageStore(project / ".mazu" / "usage.db")
+    store.log("chat", "s1", "deepseek", "deepseek-flash", 100, 50, 0.01)
+    store.close()
+
+    app = create_app(project, None, None)
+    client = app.test_client()
+    assert client.get("/api/usage").get_json()["total_calls"] == 1
+
+    res = client.post("/api/usage/clear")
+    assert res.status_code == 200
+    assert res.get_json() == {"ok": True, "cleared": 1}
+    assert client.get("/api/usage").get_json()["total_calls"] == 0

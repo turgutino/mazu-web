@@ -196,3 +196,49 @@ def test_chat_set_max_cost_on_unpriced_model_warns_and_clears_limit(project, mon
         session.join(timeout=10)
 
     assert any(e["type"] == "info" and "no pricing data" in e["text"] for e in seen)
+
+
+def test_chat_deepseek_emits_api_balance_delta_in_native_currency(project, monkeypatch):
+    from mazu.llm.providers.deepseek_provider import DeepSeekProvider
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-fake")
+    monkeypatch.setattr(chat_session_module, "finalize_session", lambda *a, **k: None)
+
+    balances = iter([
+        {"is_available": True, "balance_infos": [{"currency": "CNY", "total_balance": "110.00"}]},
+        {"is_available": True, "balance_infos": [{"currency": "CNY", "total_balance": "109.98"}]},
+    ])
+    monkeypatch.setattr(DeepSeekProvider, "get_balance", lambda self, timeout=4.0: next(balances))
+    monkeypatch.setattr(
+        chat_session_module,
+        "run_turn_stream",
+        lambda messages, system, tools, on_delta, model=None: AgentResponse(
+            stop_reason="end_turn",
+            content=[{"type": "text", "text": "ok"}],
+            usage={"prompt_tokens": 1000, "completion_tokens": 200},
+        ),
+    )
+
+    session = chat_session_module.ChatSession(
+        root=project, model="deepseek:deepseek-flash", shell_allowlist=None,
+    )
+    try:
+        session.send("hello")
+        usage_evt, _ = _wait_for(session.outbox, "usage")
+        session.close()
+        _wait_for(session.outbox, "closed")
+    finally:
+        session.join(timeout=10)
+
+    assert usage_evt["api_currency"] == "CNY"
+    assert usage_evt["api_delta"] == "0.02"
+    assert usage_evt["api_balance_after"] == "109.98"
+
+    # Server-side persistence: survives browser clears and PC reboots via chat_history.db.
+    notes = chat_session_module.load_chat_usage_notes(
+        project / ".mazu" / "chat_history.db", session.session_id
+    )
+    assert "0" in notes
+    assert "¥0.02 (CNY API)" in notes["0"]["note"]
+    assert "balance: ¥109.98" in notes["0"]["note"]
+    assert notes["0"]["created_at"]

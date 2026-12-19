@@ -1,4 +1,7 @@
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import queue
+import sqlite3
 import threading
 import uuid
 from pathlib import Path
@@ -19,6 +22,67 @@ from mazu.runs.store import RunStore
 from mazu.skills.manager import SkillManager
 from mazu.tools.shell import denylist_reason, is_allowed_by_shell_allowlist
 from mazu.usage.store import UsageStore
+
+
+def save_chat_usage_note(db_path: Path, session_id: str, assistant_index: int, note: str) -> None:
+    """Persists the rendered per-turn [usage] line and its UTC timestamp in
+    chat_history.db (in its own table, never touching ChatStore's LLM message
+    history) so cost/balance and real message timestamps survive browser
+    refreshes, PC reboots, and localhost/127.0.0.1 switches.
+    """
+    if assistant_index < 0 or not note:
+        return
+    try:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS chat_usage_notes ("
+                "session_id TEXT NOT NULL, "
+                "assistant_index INTEGER NOT NULL, "
+                "note TEXT NOT NULL, "
+                "created_at TEXT, "
+                "PRIMARY KEY (session_id, assistant_index))"
+            )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(chat_usage_notes)")}
+            if "created_at" not in cols:
+                conn.execute("ALTER TABLE chat_usage_notes ADD COLUMN created_at TEXT")
+            conn.execute(
+                "INSERT OR REPLACE INTO chat_usage_notes (session_id, assistant_index, note, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (session_id, assistant_index, note, datetime.now(timezone.utc).isoformat()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+
+def load_chat_usage_notes(db_path: Path, session_id: str) -> dict[str, dict]:
+    if not db_path.exists():
+        return {}
+    try:
+        conn = sqlite3.connect(db_path)
+        try:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(chat_usage_notes)")}
+            if not cols:
+                return {}
+            if "created_at" in cols:
+                rows = conn.execute(
+                    "SELECT assistant_index, note, created_at FROM chat_usage_notes WHERE session_id = ?",
+                    (session_id,),
+                ).fetchall()
+                return {str(idx): {"note": note, "created_at": ts} for idx, note, ts in rows}
+            rows = conn.execute(
+                "SELECT assistant_index, note FROM chat_usage_notes WHERE session_id = ?",
+                (session_id,),
+            ).fetchall()
+            return {str(idx): {"note": note, "created_at": None} for idx, note in rows}
+        finally:
+            conn.close()
+    except Exception:
+        return {}
 
 
 class ChatSession:
@@ -321,6 +385,28 @@ class ChatSession:
         except Exception:
             pass
 
+    def _snapshot_deepseek_balance(self, provider_name: str) -> tuple[str, Decimal] | None:
+        """Fetches the live DeepSeek account balance in its native currency (CNY or USD)
+        via the free GET /user/balance endpoint. Fail-open (returns None on any error)
+        so a transient balance-API hiccup never interrupts a chat turn.
+        """
+        if provider_name != "deepseek":
+            return None
+        try:
+            from mazu.llm.providers.deepseek_provider import DeepSeekProvider
+
+            data = DeepSeekProvider().get_balance(timeout=4.0)
+            infos = data.get("balance_infos") or []
+            if not infos:
+                return None
+            # Prefer CNY if present on a yuan account, otherwise first available currency.
+            chosen = next((b for b in infos if b.get("currency") == "CNY"), infos[0])
+            currency = str(chosen.get("currency") or "USD")
+            total = Decimal(str(chosen.get("total_balance", "0")))
+            return currency, total
+        except (Exception, InvalidOperation):
+            return None
+
     def _run_until_done(self, messages_before_turn: list[dict]) -> None:
         provider_name, model_name = _split_model(self.resolved_model)
         while True:
@@ -367,6 +453,7 @@ class ChatSession:
             def _on_delta(chunk: str) -> None:
                 self.outbox.put({"type": "delta", "text": chunk})
 
+            bal_before = self._snapshot_deepseek_balance(provider_name)
             try:
                 response = run_turn_stream(
                     self.messages, self.system_prompt, self.registry.schemas(),
@@ -434,11 +521,56 @@ class ChatSession:
                 )
                 if self.max_cost is not None:
                     self.total_cost = self.usage_store.summary(session_id=self.session_id)["total_cost"]
+            bal_after = self._snapshot_deepseek_balance(provider_name) if bal_before is not None else None
+            api_currency: str | None = None
+            api_delta: str | None = None
+            api_balance_after: str | None = None
+            if bal_before is not None and bal_after is not None and bal_before[0] == bal_after[0]:
+                api_currency = bal_after[0]
+                api_balance_after = f"{bal_after[1]:.4f}".rstrip("0").rstrip(".") or "0"
+                delta = bal_before[1] - bal_after[1]
+                if delta > 0:
+                    api_delta = f"{delta:.4f}".rstrip("0").rstrip(".")
+
+            usage_text = summarize_usage(usage)
+            is_cny = api_currency == "CNY"
+            sym = "¥" if is_cny else ("$" if api_currency == "USD" else "")
+            if api_delta is not None and sym:
+                note_suffix = f" | {sym}{api_delta} ({api_currency} API)"
+            elif step_cost is not None:
+                if is_cny:
+                    note_suffix = f" | ~¥{step_cost * 7.2:.4f} this message, ~¥{self.total_cost * 7.2:.4f} total"
+                else:
+                    note_suffix = f" | ~${step_cost:.4f} this message, ~${self.total_cost:.4f} total"
+            else:
+                note_suffix = " | cost unknown for this model (no pricing data)"
+            if api_balance_after is not None and sym:
+                note_suffix += f" | balance: {sym}{api_balance_after}"
+            visible_assistant_idx = sum(
+                1 for m in self.messages
+                if m.get("role") == "assistant"
+                and isinstance(m.get("content"), list)
+                and any(b.get("type") == "text" and b.get("text") for b in m["content"])
+            ) - 1
+            save_chat_usage_note(
+                self.root / ".mazu" / "chat_history.db",
+                self.session_id,
+                visible_assistant_idx,
+                f"[usage] {usage_text}{note_suffix}",
+            )
+
+            full_assistant_text = "".join(
+                b.get("text", "") for b in response.content if b.get("type") == "text"
+            )
             self.outbox.put({
                 "type": "usage",
-                "text": summarize_usage(usage),
+                "text": usage_text,
+                "assistant_text": full_assistant_text or None,
                 "step_cost": step_cost,
                 "total_cost": self.total_cost if step_cost is not None else None,
+                "api_currency": api_currency,
+                "api_delta": api_delta,
+                "api_balance_after": api_balance_after,
             })
 
             if self.max_cost is not None and self.total_cost >= self.max_cost:

@@ -37,10 +37,28 @@
     <div id="sidebar-recent-list"></div>
   </div>
   <div id="status-strip">
-    <div class="row"><span><span id="busy-dot"></span><span data-i18n="status_agent">agent</span></span><span id="busy-text">idle</span></div>
-    <div class="row"><span data-i18n="status_model">model</span><span id="model-badge">-</span></div>
-    <div class="row" title="Current project folder -- click to change">
-      <span data-i18n="status_project">project</span><span id="root-badge">-</span>
+    <div class="status-card">
+      <button type="button" id="status-project-btn" class="status-project" title="Current project folder -- click to change">
+        <span class="status-project-icon" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        </span>
+        <span class="status-project-meta">
+          <span id="root-badge">-</span>
+          <span id="root-path-sub"></span>
+        </span>
+        <span class="status-project-chev" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        </span>
+      </button>
+      <div class="status-card-footer">
+        <span class="status-model-wrap" title="Active model">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+          <span id="model-badge">-</span>
+        </span>
+        <span class="status-pill" id="status-agent-pill">
+          <span id="busy-dot"></span><span id="busy-text">idle</span>
+        </span>
+      </div>
     </div>
   </div>
 </aside>
@@ -181,91 +199,158 @@
 
   <!-- RUN -->
   <section id="tab-run" class="tab">
-    <div class="tab-header"><h1 data-i18n="run_title">Run</h1><span class="hint" data-i18n="run_hint">One-shot autonomous task (mazu run)</span></div>
-    <div class="tab-body" style="display:flex; flex-direction:column; gap:16px; height:100%;">
-      <div class="card">
-        <div class="field"><label data-i18n="run_task_label">Task (leave empty to use Resume below)</label><textarea id="run-task" rows="2" placeholder="Fix the bug in parser.py" data-i18n-placeholder="run_task_placeholder"></textarea></div>
-        <div class="field-row">
-          <div class="field"><label data-i18n="run_max_steps">Max steps</label><input type="number" id="run-max-steps" value="15"></div>
-          <div class="field"><label data-i18n="run_checkpoint_every">Checkpoint every N steps</label><input type="number" id="run-checkpoint-every" value="1"></div>
-          <div class="field"><label data-i18n="run_max_cost">Max cost (USD, optional)</label><input type="number" id="run-max-cost" step="0.01" placeholder="unset" data-i18n-placeholder="run_unset"></div>
-          <div class="field"><label data-i18n="run_model_label">Model (optional)</label><input type="text" id="run-model" placeholder="auto" data-i18n-placeholder="run_auto"></div>
+    <div class="tab-header">
+      <div class="tab-header-left">
+        <span class="hint" data-i18n="run_hint">One-shot autonomous task (mazu run)</span>
+      </div>
+    </div>
+    <div class="tab-body" style="display:flex; flex-direction:column; gap:12px; height:100%;">
+      <div class="card" style="margin-bottom:0;">
+        <div class="field" style="margin-bottom:14px;">
+          <label data-i18n="run_task_label">Task</label>
+          <textarea id="run-task" rows="3" placeholder="Fix the bug in parser.py" data-i18n-placeholder="run_task_placeholder"></textarea>
         </div>
         <div id="run-cost-warning" class="warn-banner" style="display:none;"></div>
-        <div class="field-row">
-          <div class="field"><label data-i18n="run_keep_checkpoints">Keep last N checkpoints (optional)</label><input type="number" id="run-keep-checkpoints" placeholder="default: 50" data-i18n-placeholder="run_default_50"></div>
-          <div class="field"><label data-i18n="run_shell_allowlist">Shell allowlist (optional, comma-separated)</label><input type="text" id="run-shell-allowlist" placeholder="git,npm,pytest"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+            <label class="checkbox-row" style="margin:0; cursor:pointer;">
+              <input type="checkbox" id="run-dry-run">
+              <span data-i18n="run_dry_run" style="font-size:12.5px; color:var(--muted); text-transform:none; letter-spacing:0; font-weight:400;">Dry run</span>
+            </label>
+            <label class="checkbox-row" style="margin:0; cursor:pointer;">
+              <input type="checkbox" id="run-allow-shell">
+              <span data-i18n="run_allow_shell" style="font-size:12.5px; color:var(--muted); text-transform:none; letter-spacing:0; font-weight:400;">Allow shell</span>
+            </label>
+            <label class="checkbox-row" style="margin:0; cursor:pointer;">
+              <input type="checkbox" id="run-auto-commit-baseline">
+              <span data-i18n="run_auto_commit_baseline" data-i18n-title="run_auto_commit_baseline_title" title="If the working tree has uncommitted changes, commit them as a plain git commit before starting instead of refusing to run." style="font-size:12.5px; color:var(--muted); text-transform:none; letter-spacing:0; font-weight:400;">Auto-commit baseline</span>
+            </label>
+          </div>
+          <button class="btn small" id="run-start" data-i18n="run_start">Start Run</button>
         </div>
-        <div class="checkbox-row"><input type="checkbox" id="run-allow-shell"><label for="run-allow-shell" data-i18n="run_allow_shell">Allow shell (skip confirmation)</label></div>
-        <div class="checkbox-row"><input type="checkbox" id="run-dry-run"><label for="run-dry-run" data-i18n="run_dry_run">Dry run (plan only, no writes/checkpoints)</label></div>
-        <div class="checkbox-row"><input type="checkbox" id="run-auto-commit-baseline"><label for="run-auto-commit-baseline" title="If the working tree has uncommitted changes, commit them as a plain git commit before starting instead of refusing to run." data-i18n="run_auto_commit_baseline" data-i18n-title="run_auto_commit_baseline_title">Auto-commit baseline if working tree is dirty</label></div>
-        <button class="btn" id="run-start" data-i18n="run_start">Start Run</button>
-
-        <h3 style="margin-top:18px;" data-i18n="run_resume_h3">Resume an earlier run</h3>
-        <div class="field"><label data-i18n="run_id_label">Run id</label><input type="text" id="run-resume-id" placeholder="reuses that run's original task/model/options" data-i18n-placeholder="run_resume_placeholder"></div>
-        <button class="btn ghost small" id="run-resume-start" data-i18n="run_resume">Resume</button>
-
-        <h3 style="margin-top:18px;" data-i18n="run_fork_h3">Fork from a checkpoint (new branch)</h3>
-        <div class="field-row">
-          <div class="field"><label data-i18n="run_checkpoint_id">Checkpoint id</label><input type="text" id="run-fork-checkpoint" placeholder="cp_000003"></div>
-          <div class="field"><label data-i18n="run_new_branch">New branch name</label><input type="text" id="run-fork-branch" placeholder="my-experiment"></div>
-        </div>
-        <button class="btn ghost small" id="run-fork-start" data-i18n="run_fork">Fork &amp; Run (uses Task above)</button>
       </div>
+
+      <details class="clean-disclosure">
+        <summary>Limits, model &amp; shell options</summary>
+        <div class="disclosure-body">
+          <div class="field-row">
+            <div class="field"><label data-i18n="run_model_label">Model (optional)</label><input type="text" id="run-model" placeholder="auto" data-i18n-placeholder="run_auto"></div>
+            <div class="field"><label data-i18n="run_max_steps">Max steps</label><input type="number" id="run-max-steps" value="15"></div>
+            <div class="field"><label data-i18n="run_max_cost">Max cost (USD, optional)</label><input type="number" id="run-max-cost" step="0.01" placeholder="unset" data-i18n-placeholder="run_unset"></div>
+          </div>
+          <div class="field-row" style="margin-bottom:0;">
+            <div class="field" style="margin-bottom:0;"><label data-i18n="run_checkpoint_every">Checkpoint every N steps</label><input type="number" id="run-checkpoint-every" value="1"></div>
+            <div class="field" style="margin-bottom:0;"><label data-i18n="run_keep_checkpoints">Keep last N checkpoints</label><input type="number" id="run-keep-checkpoints" placeholder="default: 50" data-i18n-placeholder="run_default_50"></div>
+            <div class="field" style="margin-bottom:0;"><label data-i18n="run_shell_allowlist">Shell allowlist</label><input type="text" id="run-shell-allowlist" placeholder="git,npm,pytest"></div>
+          </div>
+        </div>
+      </details>
+
+      <details class="clean-disclosure">
+        <summary>Resume or Fork from checkpoint</summary>
+        <div class="disclosure-body">
+          <div class="settings-grid" style="margin-bottom:0;">
+            <div>
+              <div class="field"><label data-i18n="run_id_label">Run id</label><input type="text" id="run-resume-id" placeholder="reuses that run's original task/model/options" data-i18n-placeholder="run_resume_placeholder"></div>
+              <button class="btn ghost small" id="run-resume-start" data-i18n="run_resume">Resume</button>
+            </div>
+            <div>
+              <div class="field-row">
+                <div class="field"><label data-i18n="run_checkpoint_id">Checkpoint id</label><input type="text" id="run-fork-checkpoint" placeholder="cp_000003"></div>
+                <div class="field"><label data-i18n="run_new_branch">New branch name</label><input type="text" id="run-fork-branch" placeholder="my-experiment"></div>
+              </div>
+              <button class="btn ghost small" id="run-fork-start" data-i18n="run_fork">Fork &amp; Run (uses Task above)</button>
+            </div>
+          </div>
+        </div>
+      </details>
+
       <div id="run-log" class="mono-block" style="flex:1;"></div>
     </div>
   </section>
 
   <!-- EXPLORE -->
   <section id="tab-explore" class="tab">
-    <div class="tab-header"><h1 data-i18n="explore_title">Explore</h1><span class="hint" data-i18n="explore_hint">Parallel branches, ranked comparison (mazu explore)</span></div>
-    <div class="tab-body" style="display:flex; flex-direction:column; gap:16px; height:100%;">
-      <div class="warn-banner" data-i18n="explore_banner">Runs N full autonomous agents in parallel with shell forced on. Expect roughly Nx the cost of a single run.</div>
-      <div class="card">
-        <div class="field"><label data-i18n="explore_task_label">Task</label><textarea id="explore-task" rows="2" placeholder="Fix the intermittent test failure" data-i18n-placeholder="explore_task_placeholder"></textarea></div>
-        <div class="field">
-          <label data-i18n="explore_models_label">Models (ignored if Auto-models is checked)</label>
-          <div id="explore-models-picker">
-            <div id="explore-models-chips"></div>
-            <button type="button" class="btn ghost small" id="explore-models-add-btn" data-i18n="explore_add_model">+ Add model</button>
-            <div id="explore-models-dropdown" class="model-multiselect-dropdown" style="display:none;"></div>
-          </div>
-        </div>
-        <div class="checkbox-row">
-          <input type="checkbox" id="explore-auto-models"><label for="explore-auto-models" data-i18n="explore_auto_models">Auto-models (pick from this project's router history)</label>
-          <input type="number" id="explore-approaches" value="2" style="width:70px; margin-left:12px;" title="approaches, used only with auto-models">
-        </div>
-        <div class="field-row">
-          <div class="field">
-            <label data-i18n="explore_test_command">Test command (optional)</label>
-            <input type="text" id="explore-test-command" placeholder="pytest -q">
-            <div id="explore-test-command-suggestion" style="display:none; margin-top:6px; font-size:11.5px; color:var(--dim);"></div>
-          </div>
-          <div class="field"><label data-i18n="explore_max_cost">Max cost (USD, shared)</label><input type="number" id="explore-max-cost" step="0.01" placeholder="unset" data-i18n-placeholder="run_unset"></div>
-          <div class="field"><label data-i18n="explore_max_steps">Max steps / branch</label><input type="number" id="explore-max-steps" value="15"></div>
-        </div>
-        <div class="field" style="max-width:320px;"><label data-i18n="explore_from_checkpoint">Fork from checkpoint (optional)</label><input type="text" id="explore-from-checkpoint" placeholder="defaults to most recent" data-i18n-placeholder="explore_from_checkpoint_placeholder"></div>
-        <div id="explore-cost-warning" class="warn-banner" style="display:none;"></div>
-        <button class="btn" id="explore-start" data-i18n="explore_start">Start Explore</button>
+    <div class="tab-header">
+      <div class="tab-header-left">
+        <span class="hint" data-i18n="explore_hint">Parallel branches, ranked comparison (mazu explore)</span>
       </div>
+    </div>
+    <div class="tab-body" style="display:flex; flex-direction:column; gap:12px; height:100%;">
+      <div class="card" style="margin-bottom:0;">
+        <div class="field" style="margin-bottom:14px;">
+          <label data-i18n="explore_task_label">Task</label>
+          <textarea id="explore-task" rows="3" placeholder="Fix the intermittent test failure" data-i18n-placeholder="explore_task_placeholder"></textarea>
+        </div>
+        <div id="explore-cost-warning" class="warn-banner" style="display:none;"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div id="explore-models-picker" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <div id="explore-models-chips" style="margin-bottom:0;"></div>
+              <button type="button" class="btn ghost small" id="explore-models-add-btn" data-i18n="explore_add_model">+ Add model</button>
+              <div id="explore-models-dropdown" class="model-multiselect-dropdown" style="display:none;"></div>
+            </div>
+            <label class="checkbox-row" style="margin:0; cursor:pointer; gap:7px;">
+              <input type="checkbox" id="explore-auto-models">
+              <span data-i18n="explore_auto_models" style="font-size:12px; color:var(--muted); text-transform:none; letter-spacing:0; font-weight:400;">Auto-models</span>
+            </label>
+            <input type="number" id="explore-approaches" value="2" style="width:52px; height:28px; padding:2px 6px; text-align:center; font-size:12px;" title="Number of branches when Auto-models is checked">
+          </div>
+          <button class="btn small" id="explore-start" data-i18n="explore_start">Start Explore</button>
+        </div>
+        <div style="margin-top:10px; font-size:11.5px; color:var(--dim);" data-i18n="explore_banner">Runs N full autonomous agents in parallel with shell forced on. Expect roughly Nx the cost of a single run.</div>
+      </div>
+
+      <details class="clean-disclosure">
+        <summary>Test command, limits &amp; checkpoint</summary>
+        <div class="disclosure-body">
+          <div class="field-row">
+            <div class="field">
+              <label data-i18n="explore_test_command">Test command (optional)</label>
+              <input type="text" id="explore-test-command" placeholder="pytest -q">
+              <div id="explore-test-command-suggestion" style="display:none; margin-top:6px; font-size:11.5px; color:var(--dim);"></div>
+            </div>
+            <div class="field"><label data-i18n="explore_max_cost">Max cost (USD, shared)</label><input type="number" id="explore-max-cost" step="0.01" placeholder="unset" data-i18n-placeholder="run_unset"></div>
+            <div class="field"><label data-i18n="explore_max_steps">Max steps / branch</label><input type="number" id="explore-max-steps" value="15"></div>
+          </div>
+          <div class="field" style="max-width:320px; margin-bottom:0;"><label data-i18n="explore_from_checkpoint">Fork from checkpoint (optional)</label><input type="text" id="explore-from-checkpoint" placeholder="defaults to most recent" data-i18n-placeholder="explore_from_checkpoint_placeholder"></div>
+        </div>
+      </details>
+
       <div id="explore-log" class="mono-block" style="flex:1;"></div>
     </div>
   </section>
 
   <!-- COUNCIL -->
   <section id="tab-council" class="tab">
-    <div class="tab-header"><h1 data-i18n="council_title">Council</h1><span class="hint" data-i18n="council_hint">Ask multiple models independently, one lead synthesizes (mazu council)</span></div>
-    <div class="tab-body" style="display:flex; flex-direction:column; gap:16px; height:100%;">
-      <div class="card">
-        <div class="field"><label data-i18n="council_question">Question</label><textarea id="council-question" rows="2" placeholder="Should we migrate this service to async I/O?" data-i18n-placeholder="council_question_placeholder"></textarea></div>
-        <div class="field-row">
-          <div class="field"><label data-i18n="council_members">Members (comma-separated)</label><input type="text" id="council-models" placeholder="anthropic:claude-sonnet-5,openai:gpt-5"></div>
-          <div class="field"><label data-i18n="council_lead">Lead (synthesizes)</label><input type="text" id="council-lead" placeholder="anthropic:claude-opus-4-8"></div>
-          <div class="field"><label data-i18n="council_max_cost">Max cost (USD, optional)</label><input type="number" id="council-max-cost" step="0.01" placeholder="unset" data-i18n-placeholder="run_unset"></div>
+    <div class="tab-header">
+      <div class="tab-header-left">
+        <span class="hint" data-i18n="council_hint">Ask multiple models independently, one lead synthesizes (mazu council)</span>
+      </div>
+    </div>
+    <div class="tab-body" style="display:flex; flex-direction:column; gap:12px; height:100%;">
+      <div class="card" style="margin-bottom:0;">
+        <div class="field" style="margin-bottom:14px;">
+          <label data-i18n="council_question">Question</label>
+          <textarea id="council-question" rows="3" placeholder="Should we migrate this service to async I/O?" data-i18n-placeholder="council_question_placeholder"></textarea>
         </div>
         <div id="council-cost-warning" class="warn-banner" style="display:none;"></div>
-        <button class="btn" id="council-start" data-i18n="council_start">Ask Council</button>
+        <div style="display:flex; justify-content:flex-end;">
+          <button class="btn small" id="council-start" data-i18n="council_start">Ask Council</button>
+        </div>
       </div>
+
+      <details class="clean-disclosure">
+        <summary>Members, lead &amp; cost limit</summary>
+        <div class="disclosure-body">
+          <div class="field-row" style="margin-bottom:0;">
+            <div class="field" style="margin-bottom:0;"><label data-i18n="council_members">Members (comma-separated)</label><input type="text" id="council-models" placeholder="anthropic:claude-sonnet-5,openai:gpt-5"></div>
+            <div class="field" style="margin-bottom:0;"><label data-i18n="council_lead">Lead (synthesizes)</label><input type="text" id="council-lead" placeholder="anthropic:claude-opus-4-8"></div>
+            <div class="field" style="margin-bottom:0;"><label data-i18n="council_max_cost">Max cost (USD, optional)</label><input type="number" id="council-max-cost" step="0.01" placeholder="unset" data-i18n-placeholder="run_unset"></div>
+          </div>
+        </div>
+      </details>
+
       <div id="council-log" class="mono-block" style="flex:1;"></div>
     </div>
   </section>
@@ -401,7 +486,7 @@
         <span class="hint" data-i18n="usage_hint">Estimated API spend</span>
       </div>
       <div class="tab-header-actions">
-        <div style="width:160px;">
+        <div style="width:150px;">
           <select id="usage-since">
             <option value="" data-i18n="usage_all_time">all time</option>
             <option value="1" data-i18n="usage_last1">last 1 day</option>
@@ -409,6 +494,7 @@
             <option value="30" data-i18n="usage_last30">last 30 days</option>
           </select>
         </div>
+        <button type="button" class="btn ghost small" id="usage-clear-btn" title="Clear local usage history (does not affect provider balance)">Reset</button>
       </div>
     </div>
     <div class="tab-body">
@@ -418,10 +504,16 @@
 
   <!-- LOG -->
   <section id="tab-log" class="tab">
-    <div class="tab-header"><h1 data-i18n="log_title">Action Log</h1><span class="hint" data-i18n="log_hint">Every tool call, every session</span></div>
-    <div class="tab-body" style="display:flex; gap:20px; height:100%;">
-      <div style="flex:1; min-width:0; overflow-y:auto;"><div id="log-sessions-body" class="empty">Loading...</div></div>
-      <div style="flex:1; min-width:0; overflow-y:auto;"><div id="log-detail-body" class="empty">Select a session</div></div>
+    <div class="tab-header">
+      <div class="tab-header-left">
+        <span class="hint" data-i18n="log_hint">Every tool call, every session</span>
+      </div>
+    </div>
+    <div class="tab-body">
+      <div style="display:flex; gap:18px; align-items:flex-start; width:100%;">
+        <div style="width:300px; flex-shrink:0;"><div id="log-sessions-body" class="empty">Loading...</div></div>
+        <div style="flex:1; min-width:0;"><div id="log-detail-body" class="empty">Select a session</div></div>
+      </div>
     </div>
   </section>
 
@@ -555,6 +647,62 @@
 const $ = (sel, root) => (root || document).querySelector(sel);
 const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function renderMarkdown(raw) {
+  const src = String(raw || '').replace(/\r\n/g, '\n');
+  const codeBlocks = [];
+  let text = src.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push(`<pre><code>${esc(code.replace(/\n$/, ''))}</code></pre>`);
+    return `\u0000CODEBLOCK_${idx}\u0000`;
+  });
+  const inlineCodes = [];
+  text = esc(text);
+  text = text.replace(/`([^`\n]+)`/g, (_, code) => {
+    const idx = inlineCodes.length;
+    inlineCodes.push(`<code>${code}</code>`);
+    return `\u0000INLINE_${idx}\u0000`;
+  });
+  const formatInline = (line) => line
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\u0000INLINE_(\d+)\u0000/g, (_, i) => inlineCodes[Number(i)]);
+
+  const lines = text.split('\n');
+  const out = [];
+  let inUl = false, inOl = false, para = [];
+  const flushPara = () => {
+    if (para.length) { out.push(`<p>${para.map(formatInline).join('<br>')}</p>`); para = []; }
+  };
+  const closeLists = () => {
+    if (inUl) { out.push('</ul>'); inUl = false; }
+    if (inOl) { out.push('</ol>'); inOl = false; }
+  };
+  for (const line of lines) {
+    const cbMatch = line.trim().match(/^\u0000CODEBLOCK_(\d+)\u0000$/);
+    if (cbMatch) { flushPara(); closeLists(); out.push(codeBlocks[Number(cbMatch[1])]); continue; }
+    if (!line.trim()) { flushPara(); closeLists(); continue; }
+    const hMatch = line.match(/^(#{1,3})\s+(.+)$/);
+    if (hMatch) { flushPara(); closeLists(); const lvl = hMatch[1].length; out.push(`<h${lvl}>${formatInline(hMatch[2])}</h${lvl}>`); continue; }
+    if (/^---+$/.test(line.trim())) { flushPara(); closeLists(); out.push('<hr>'); continue; }
+    const ulMatch = line.match(/^\s*[-*]\s+(.+)$/);
+    if (ulMatch) { flushPara(); if (inOl) { out.push('</ol>'); inOl = false; } if (!inUl) { out.push('<ul>'); inUl = true; } out.push(`<li>${formatInline(ulMatch[1])}</li>`); continue; }
+    const olMatch = line.match(/^\s*\d+\.\s+(.+)$/);
+    if (olMatch) { flushPara(); if (inUl) { out.push('</ul>'); inUl = false; } if (!inOl) { out.push('<ol>'); inOl = true; } out.push(`<li>${formatInline(olMatch[1])}</li>`); continue; }
+    closeLists();
+    para.push(line);
+  }
+  flushPara();
+  closeLists();
+  return out.join('').replace(/\u0000CODEBLOCK_(\d+)\u0000/g, (_, i) => codeBlocks[Number(i)]);
+}
+
+function setAssistantContent(el, rawText) {
+  el.dataset.rawText = rawText || '';
+  el.innerHTML = renderMarkdown(rawText || '');
+}
 const fmtCost = (n) => `$${(n || 0).toFixed(4)}`;
 
 // -- theme (dark/light) --------------------------------------------------
@@ -1211,7 +1359,7 @@ $('#sidebar-new-chat')?.addEventListener('click', () => {
   activateTab('chat');
   $('#chat-new-btn')?.click();
 });
-$('#root-badge')?.addEventListener('click', () => activateTab('config'));
+$('#status-project-btn')?.addEventListener('click', () => activateTab('config'));
 
 async function loadSidebarRecentChats() {
   const listEl = $('#sidebar-recent-list');
@@ -1618,6 +1766,9 @@ if (chatInputEl) {
 }
 
 $('#chat-model-select')?.addEventListener('change', () => setTimeout(syncModelEffortUI, 80));
+if ($('#chat-model-select')) {
+  new MutationObserver(syncModelEffortUI).observe($('#chat-model-select'), {childList: true, subtree: true, attributes: true});
+}
 $('#chat-effort-select')?.addEventListener('change', syncModelEffortUI);
 setTimeout(syncModelEffortUI, 250);
 setTimeout(syncModelEffortUI, 1200);
@@ -1627,7 +1778,12 @@ async function pollBusy() {
   try {
     const data = await (await fetch('/api/tasks/busy')).json();
     $('#busy-dot').classList.toggle('on', data.busy);
-    $('#busy-text').textContent = data.busy ? 'busy (run/explore/council)' : 'idle';
+    $('#busy-text').textContent = data.busy ? 'busy' : 'idle';
+    const agentPill = $('#status-agent-pill');
+    if (agentPill) {
+      agentPill.classList.toggle('busy', !!data.busy);
+      agentPill.title = data.busy ? 'Agent running (run / explore / council)' : 'Agent ready';
+    }
     $('#run-start').disabled = data.busy;
     $('#run-resume-start').disabled = data.busy;
     $('#run-fork-start').disabled = data.busy;
@@ -1644,8 +1800,16 @@ pollBusy();
 async function checkStatus() {
   const data = await (await fetch('/api/status')).json();
   $('#init-banner').style.display = data.initialized ? 'none' : 'flex';
-  $('#root-badge').textContent = data.root;
+  const rawRoot = String(data.root || '').replace(/[\\/]+$/, '');
+  const parts = rawRoot.split(/[\\/]/).filter(Boolean);
+  const folderName = parts.length ? parts[parts.length - 1] : (data.root || '-');
+  const parentPath = parts.length > 1 ? rawRoot.slice(0, rawRoot.length - folderName.length).replace(/[\\/]+$/, '') : '';
+  $('#root-badge').textContent = folderName;
   $('#root-badge').title = data.root;
+  const subEl = $('#root-path-sub');
+  if (subEl) subEl.textContent = parentPath;
+  const projBtn = $('#status-project-btn');
+  if (projBtn) projBtn.title = data.root ? `${data.root} — click to switch project` : 'Switch project';
   const rootDisplay = $('#project-root-display');
   if (rootDisplay) rootDisplay.value = data.root;
   const pathInput = $('#project-path-input');
@@ -2074,21 +2238,103 @@ async function respondConfirm(approved) {
   });
 }
 
-function renderMessageHistory(messages) {
-  // Only replays the human-visible turns (user text, assistant text) -- tool_use/
-  // tool_result blocks were ephemeral status lines (usage/info/confirm) during
-  // the live turn and were never rendered verbatim in #chat-log either, so
-  // skipping them here keeps a resumed transcript looking the same as it did live.
+function _usageStorageKey(sid) { return `mazuChatUsage:${sid}`; }
+function _loadSavedUsageMap(sid) {
+  if (!sid) return {};
+  try { return JSON.parse(localStorage.getItem(_usageStorageKey(sid)) || '{}') || {}; }
+  catch (e) { return {}; }
+}
+function _saveUsageLine(sid, assistantIdx, line) {
+  if (!sid || assistantIdx < 0) return;
+  try {
+    const map = _loadSavedUsageMap(sid);
+    map[String(assistantIdx)] = line;
+    localStorage.setItem(_usageStorageKey(sid), JSON.stringify(map));
+  } catch (e) {}
+}
+
+const ICON_COPY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const ICON_CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+const ICON_RETRY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>';
+
+function _fmtTime(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+}
+function _fmtNowTime() {
+  return new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+}
+
+function attachAssistantFooter(assistantEl, usageLine, timeLabel) {
+  if (!assistantEl) return;
+  let footer = assistantEl.nextElementSibling;
+  if (!footer || !footer.classList.contains('msg-footer')) {
+    footer = document.createElement('div');
+    footer.className = 'msg-footer';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'msg-act-btn';
+    copyBtn.title = 'Copy';
+    copyBtn.innerHTML = ICON_COPY;
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(assistantEl.dataset.rawText || assistantEl.textContent || '');
+        copyBtn.innerHTML = ICON_CHECK;
+        copyBtn.classList.add('copied');
+        setTimeout(() => { copyBtn.innerHTML = ICON_COPY; copyBtn.classList.remove('copied'); }, 1500);
+      } catch (e) {}
+    });
+
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'msg-act-btn';
+    retryBtn.title = 'Retry last prompt';
+    retryBtn.innerHTML = ICON_RETRY;
+    retryBtn.addEventListener('click', () => {
+      let prev = assistantEl.previousElementSibling;
+      while (prev && !prev.classList.contains('user')) prev = prev.previousElementSibling;
+      const text = prev ? prev.textContent.trim() : '';
+      if (!text) return;
+      $('#chat-input').value = text;
+      sendMessage();
+    });
+
+    const meta = document.createElement('span');
+    meta.className = 'msg-footer-meta';
+    const timeEl = document.createElement('span');
+    timeEl.className = 'msg-footer-time';
+    timeEl.textContent = timeLabel || '';
+    const usageEl = document.createElement('span');
+    usageEl.className = 'msg-footer-usage';
+    meta.appendChild(timeEl);
+    meta.appendChild(usageEl);
+
+    footer.appendChild(copyBtn);
+    footer.appendChild(retryBtn);
+    footer.appendChild(meta);
+    assistantEl.insertAdjacentElement('afterend', footer);
+  }
+  if (usageLine) {
+    const clean = usageLine.replace(/^\[usage\]\s*/, '');
+    const uEl = footer.querySelector('.msg-footer-usage');
+    if (uEl) uEl.textContent = `· ${clean}`;
+  }
+}
+
+function renderMessageHistory(messages, sid, serverUsageNotes) {
+  // Only replays the human-visible turns (user text, assistant text) plus any
+  // persisted per-turn usage lines (server SQLite + localStorage fallback) so
+  // cost/balance survives F5, browser switches, and PC reboots.
   const log = $('#chat-log');
   log.innerHTML = '';
+  const savedUsage = Object.assign({}, _loadSavedUsageMap(sid || sessionId), serverUsageNotes || {});
+  let assistantIdx = 0;
   for (const m of messages) {
     if (m.role === 'user' && typeof m.content === 'string') {
       appendMsg('user', m.content);
     } else if (m.role === 'user' && Array.isArray(m.content)) {
-      // A real user turn with an image attachment (see chat_session.py's
-      // _handle_message) -- distinct from a pure tool_result continuation
-      // message, which also has role "user" + array content but no image/text
-      // blocks and so renders nothing here, same as before this branch existed.
       const images = m.content
         .filter(b => b.type === 'image')
         .map(b => ({media_type: b.source.media_type, data: b.source.data}));
@@ -2096,7 +2342,15 @@ function renderMessageHistory(messages) {
       if (images.length || text) appendMsg('user', text, images);
     } else if (m.role === 'assistant' && Array.isArray(m.content)) {
       const text = m.content.filter(b => b.type === 'text').map(b => b.text).join('');
-      if (text) appendMsg('assistant', text);
+      if (text) {
+        const el = appendMsg('assistant', '');
+        setAssistantContent(el, text);
+        const raw = savedUsage[String(assistantIdx)];
+        const usageLine = typeof raw === 'string' ? raw : (raw && raw.note ? raw.note : '');
+        const timeStr = (raw && typeof raw === 'object' && raw.created_at) ? _fmtTime(raw.created_at) : '';
+        attachAssistantFooter(el, usageLine, timeStr);
+        assistantIdx += 1;
+      }
     }
   }
 }
@@ -2125,26 +2379,48 @@ async function startSession(resumeId) {
   $('#auto-approve-toggle').checked = !!data.auto_approve;
   if ($('#chat-max-cost')) $('#chat-max-cost').value = data.max_cost != null ? String(data.max_cost) : '';
   if (resumeId) {
-    const history = await (await fetch(`/api/chat/sessions/${sessionId}/messages`)).json();
-    renderMessageHistory(history);
+    const [history, serverUsageNotes] = await Promise.all([
+      fetch(`/api/chat/sessions/${sessionId}/messages`).then(r => r.json()),
+      fetch(`/api/chat/sessions/${sessionId}/usage-notes`).then(r => r.json()).catch(() => ({})),
+    ]);
+    renderMessageHistory(history, sessionId, serverUsageNotes);
   }
   chatEventSource = new EventSource(`/api/chat/${sessionId}/events`);
   chatEventSource.onmessage = (e) => {
     const event = JSON.parse(e.data);
     if (event.type === 'delta') {
       if (!currentAssistantEl) currentAssistantEl = appendMsg('assistant', '');
-      currentAssistantEl.textContent += event.text;
+      setAssistantContent(currentAssistantEl, (currentAssistantEl.dataset.rawText || '') + event.text);
       $('#chat-log').scrollTop = $('#chat-log').scrollHeight;
     } else if (event.type === 'usage') {
+      if (event.assistant_text) {
+        if (!currentAssistantEl) currentAssistantEl = appendMsg('assistant', '');
+        setAssistantContent(currentAssistantEl, event.assistant_text);
+      }
       currentAssistantEl = null;
-      // total_cost is only null when this model has no pricing data at all
-      // (estimate_cost() can't look it up) -- say so explicitly instead of
-      // quietly showing no cost figure, which used to look identical to
-      // tracking simply having nothing to report yet.
-      const suffix = event.total_cost != null
-        ? ` | ~${fmtCost(event.step_cost)} this message, ~${fmtCost(event.total_cost)} total`
-        : ' | cost unknown for this model (no pricing data)';
-      appendMsg('system', `[usage] ${event.text}${suffix}`);
+      const isCny = event.api_currency === 'CNY';
+      const sym = isCny ? '¥' : (event.api_currency === 'USD' ? '$' : '');
+      const fmtLocal = (usd) => isCny ? `¥${((usd || 0) * 7.2).toFixed(4)}` : fmtCost(usd);
+      let suffix = '';
+      if (event.api_delta != null && sym) {
+        suffix = ` | ${sym}${event.api_delta} (${event.api_currency} API)`;
+      } else if (event.total_cost != null) {
+        suffix = ` | ~${fmtLocal(event.step_cost)} this message, ~${fmtLocal(event.total_cost)} total`;
+      } else {
+        suffix = ' | cost unknown for this model (no pricing data)';
+      }
+      if (event.api_balance_after != null && sym) {
+        suffix += ` | balance: ${sym}${event.api_balance_after}`;
+      }
+      const usageLine = `[usage] ${event.text}${suffix}`;
+      const targetAssistant = currentAssistantEl || $$('#chat-log .msg.assistant').slice(-1)[0];
+      if (targetAssistant) {
+        attachAssistantFooter(targetAssistant, usageLine, _fmtNowTime());
+      } else {
+        appendMsg('system', usageLine);
+      }
+      _saveUsageLine(sessionId, $$('#chat-log .msg.assistant').length - 1, usageLine);
+      currentAssistantEl = null;
     } else if (event.type === 'info') {
       appendMsg('system', `[memory] ${event.text}`);
     } else if (event.type === 'tool_auto_run') {
@@ -3143,13 +3419,45 @@ async function loadUsage() {
   body.textContent = t('loading'); body.className = 'empty';
   const since = $('#usage-since').value;
   const qs = since ? `?since_days=${since}` : '';
-  const data = await (await fetch('/api/usage' + qs)).json();
+  const [data, dsBal] = await Promise.all([
+    fetch('/api/usage' + qs).then(r => r.json()),
+    fetch('/api/providers/deepseek/balance').then(r => r.json()).catch(() => ({configured: false})),
+  ]);
   body.className = ''; body.innerHTML = '';
   const grid = document.createElement('div');
   grid.className = 'stat-grid';
+  let balanceBoxHtml = '';
+  let deepseekIsCny = false;
+  if (dsBal && dsBal.configured && Array.isArray(dsBal.balance_infos) && dsBal.balance_infos.length) {
+    // Pick the funded wallet (balance > 0), preferring CNY when positive, instead of an empty $-0.00 wallet.
+    const positive = dsBal.balance_infos.filter(b => parseFloat(b.total_balance || '0') > 0);
+    const primary = positive.find(b => b.currency === 'CNY') || positive[0] || dsBal.balance_infos[0];
+    deepseekIsCny = primary.currency === 'CNY';
+    const sym = deepseekIsCny ? '¥' : (primary.currency === 'USD' ? '$' : '');
+    const cleanNum = (v) => {
+      const n = parseFloat(v || '0');
+      return (Math.abs(n) < 1e-9 ? 0 : n).toFixed(2);
+    };
+    const detail = `Topped-up ${sym}${cleanNum(primary.topped_up_balance)} · Granted ${sym}${cleanNum(primary.granted_balance)}`;
+    balanceBoxHtml = `<div class="stat-box"><div class="num">${esc(sym + cleanNum(primary.total_balance))}<span style="font-size:13px; color:var(--muted); font-weight:500;"> ${esc(primary.currency || '')}</span></div><div class="lbl">DeepSeek Balance · ${esc(detail)}</div></div>`;
+  }
+  const fmtInt = (n) => Number(n || 0).toLocaleString();
+  const dsRows = (data.by_model || []).filter(m => m.provider === 'deepseek');
+  const otherRows = (data.by_model || []).filter(m => m.provider !== 'deepseek');
+  const dsCostUsd = dsRows.reduce((s, m) => s + (m.cost || 0), 0);
+  const otherCostUsd = otherRows.reduce((s, m) => s + (m.cost || 0), 0);
+  let totalCostDisplay = fmtCost(data.total_cost);
+  if (deepseekIsCny) {
+    if (otherRows.length === 0) {
+      totalCostDisplay = `~¥${(dsCostUsd * 7.2).toFixed(4)}`;
+    } else if (dsRows.length > 0) {
+      totalCostDisplay = `~¥${(dsCostUsd * 7.2).toFixed(4)} + ${fmtCost(otherCostUsd)}`;
+    }
+  }
   grid.innerHTML = `
-    <div class="stat-box"><div class="num">${fmtCost(data.total_cost)}</div><div class="lbl">${esc(t('usage_stat_total_cost'))}</div></div>
-    <div class="stat-box"><div class="num">${data.total_calls}</div><div class="lbl">${esc(t('usage_stat_total_calls'))}</div></div>
+    ${balanceBoxHtml}
+    <div class="stat-box"><div class="num">${esc(totalCostDisplay)}</div><div class="lbl">${esc(t('usage_stat_total_cost'))}</div></div>
+    <div class="stat-box"><div class="num">${fmtInt(data.total_calls)}</div><div class="lbl">${esc(t('usage_stat_total_calls'))}</div></div>
   `;
   body.appendChild(grid);
   if (data.has_unpriced_calls) {
@@ -3159,18 +3467,30 @@ async function loadUsage() {
     body.appendChild(warn);
   }
   if (!data.by_model.length) { body.appendChild(Object.assign(document.createElement('div'), {className: 'empty', textContent: t('usage_none_yet')})); return; }
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.style.padding = '4px 0';
   const table = document.createElement('table');
-  table.innerHTML = `<thead><tr><th>${esc(t('usage_th_provider'))}</th><th>${esc(t('usage_th_model'))}</th><th>${esc(t('usage_th_calls'))}</th><th>${esc(t('usage_th_input_tok'))}</th><th>${esc(t('usage_th_output_tok'))}</th><th>${esc(t('usage_th_cost'))}</th></tr></thead>`;
+  table.innerHTML = `<thead><tr><th>${esc(t('usage_th_provider'))}</th><th>${esc(t('usage_th_model'))}</th><th style="text-align:right;">${esc(t('usage_th_calls'))}</th><th style="text-align:right;">${esc(t('usage_th_input_tok'))}</th><th style="text-align:right;">Cached</th><th style="text-align:right;">${esc(t('usage_th_output_tok'))}</th><th style="text-align:right;">${esc(t('usage_th_cost'))}</th></tr></thead>`;
   const tbody = document.createElement('tbody');
   data.by_model.forEach(m => {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${esc(m.provider)}</td><td>${esc(m.model)}</td><td>${m.calls}</td><td>${m.input_tokens || 0}</td><td>${m.output_tokens || 0}</td><td>${fmtCost(m.cost)}</td>`;
+    const isDsCny = deepseekIsCny && m.provider === 'deepseek';
+    const costStr = isDsCny ? `~¥${((m.cost || 0) * 7.2).toFixed(4)}` : fmtCost(m.cost);
+    const cachedTok = m.cache_read_tokens != null ? fmtInt(m.cache_read_tokens) : '—';
+    tr.innerHTML = `<td>${esc(m.provider)}</td><td><code>${esc(m.model)}</code></td><td style="text-align:right; font-family:var(--font-mono);">${fmtInt(m.calls)}</td><td style="text-align:right; font-family:var(--font-mono);">${fmtInt(m.input_tokens)}</td><td style="text-align:right; font-family:var(--font-mono); color:var(--muted);">${cachedTok}</td><td style="text-align:right; font-family:var(--font-mono);">${fmtInt(m.output_tokens)}</td><td style="text-align:right; font-family:var(--font-mono); color:var(--text-strong);">${esc(costStr)}</td>`;
     tbody.appendChild(tr);
   });
   table.appendChild(tbody);
-  body.appendChild(table);
+  card.appendChild(table);
+  body.appendChild(card);
 }
 $('#usage-since').addEventListener('change', loadUsage);
+$('#usage-clear-btn')?.addEventListener('click', async () => {
+  if (!confirm('Reset local usage history? (Does not affect your provider account balance.)')) return;
+  await fetch('/api/usage/clear', {method: 'POST'});
+  loadUsage();
+});
 
 // =========================================================================
 // ACTION LOG
@@ -3181,19 +3501,26 @@ async function loadLogSessions() {
   const rows = await (await fetch('/api/action-log')).json();
   if (!rows.length) { body.textContent = t('log_none_yet'); return; }
   body.className = ''; body.innerHTML = '';
-  rows.forEach(s => {
+  rows.forEach((s, idx) => {
     const card = document.createElement('div');
     card.className = 'card';
     card.style.cursor = 'pointer';
+    card.style.padding = '13px 15px';
+    card.style.marginBottom = '10px';
     card.innerHTML = `
-      <div style="display:flex; justify-content:space-between;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
         <strong>${esc(s.command)}</strong>
         <span class="pill ${s.error_count ? 'bad' : 'ok'}">${s.action_count} ${esc(t('log_actions_word'))}${s.error_count ? `, ${s.error_count} ${esc(t('log_errors_word'))}` : ''}</span>
       </div>
-      <div style="color:var(--dim); font-size:11px; margin-top:4px;">${esc((s.session_id || '').slice(0,8))} &middot; ${esc((s.last_at || '').slice(0,19))}</div>
+      <div style="color:var(--dim); font-size:11px; margin-top:5px; font-family:var(--font-mono);">${esc((s.session_id || '').slice(0,8))} &middot; ${esc((s.last_at || '').replace('T', ' ').slice(0,19))}</div>
     `;
-    card.onclick = () => loadLogDetail(s.session_id);
+    card.onclick = () => {
+      $$('#log-sessions-body .card').forEach(c => c.style.borderColor = '');
+      card.style.borderColor = 'var(--border-bright)';
+      loadLogDetail(s.session_id);
+    };
     body.appendChild(card);
+    if (idx === 0) card.click();
   });
 }
 
