@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>mazu web</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap">
 <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -34,6 +34,11 @@
   </nav>
   <div id="sidebar-recent-wrap">
     <div id="sidebar-recent-header" data-i18n="sidebar_recent">Recent chats</div>
+    <div id="sidebar-chat-search-wrap">
+      <svg class="search-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input type="text" id="sidebar-chat-search" placeholder="Search chats..." autocomplete="off" aria-label="Search chats">
+      <button type="button" id="sidebar-chat-search-clear" title="Clear search" aria-label="Clear search" style="display:none;"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
     <div id="sidebar-recent-list"></div>
   </div>
   <div id="status-strip">
@@ -121,26 +126,28 @@
             <div class="safety-popover-wrap">
               <input type="checkbox" id="auto-approve-toggle" style="display:none;">
               <button type="button" id="safety-trigger" title="Approval mode and spend limit">
-                <span class="safety-dot" aria-hidden="true"></span>
+                <svg class="safety-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                 <span id="safety-trigger-label">Ask first</span>
                 <span class="cost-badge" id="safety-cost-badge"></span>
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                <svg class="chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
               <div id="safety-popover">
                 <div class="safety-section-label">Permissions</div>
                 <button type="button" class="safety-mode-opt active" data-approve="false">
-                  <div>
+                  <span class="safety-mode-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+                  <div class="safety-mode-copy">
                     <div class="safety-mode-title">Ask before actions</div>
                     <div class="safety-mode-sub">Confirm shell &amp; file edits each turn</div>
                   </div>
-                  <svg class="check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                  <svg class="check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                 </button>
                 <button type="button" class="safety-mode-opt" data-approve="true">
-                  <div>
+                  <span class="safety-mode-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
+                  <div class="safety-mode-copy">
                     <div class="safety-mode-title" data-i18n="chat_auto_approve">Auto-approve</div>
                     <div class="safety-mode-sub">Run tools without confirmation</div>
                   </div>
-                  <svg class="check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                  <svg class="check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                 </button>
                 <div class="safety-divider"></div>
                 <div class="safety-section-label" data-i18n="chat_max_cost">Spend limit (USD)</div>
@@ -151,7 +158,7 @@
                   <button type="button" class="cost-preset-btn" data-cost="5">$5</button>
                 </div>
                 <div class="cost-custom-row">
-                  <span>$</span>
+                  <span class="cost-currency-prefix">$</span>
                   <input type="number" id="chat-max-cost" min="0" step="0.05" data-i18n-placeholder="chat_max_cost_placeholder" placeholder="Custom limit">
                 </div>
               </div>
@@ -162,6 +169,7 @@
               <button type="button" id="model-effort-trigger" title="Select model and reasoning effort">
                 <span id="trigger-model-name">model</span>
                 <span class="effort-tag" id="trigger-effort-name">default</span>
+                <svg class="chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
               <div id="model-effort-popover">
                 <div class="popover-head">
@@ -553,17 +561,27 @@
       <div class="settings-grid">
         <div class="card">
           <h3 data-i18n="config_project_folder">Project folder</h3>
-          <div class="field"><label data-i18n="config_current_root">Current root</label><input type="text" id="project-root-display" readonly></div>
-          <div class="field"><label data-i18n="config_switch_to">Switch to (type a full path, or Browse)</label>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <input type="text" id="project-path-input" placeholder="C:\path\to\project">
-              <button class="btn ghost small" id="project-browse-btn" style="white-space:nowrap; height:36px;" data-i18n="config_browse">Browse</button>
+          <div class="project-hero">
+            <span class="project-hero-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            </span>
+            <div class="project-hero-info">
+              <div id="project-root-name">-</div>
+              <div id="project-root-full">-</div>
             </div>
+            <button type="button" class="btn small" id="project-pick-btn">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:5px; vertical-align:-2px;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              Choose folder...
+            </button>
           </div>
-          <div id="project-browse-body" style="display:none; margin-bottom:14px;"></div>
-          <div><button class="btn small" id="project-switch-btn" data-i18n="config_switch_project">Switch project</button></div>
-          <div id="project-switch-result" style="margin-top:10px; font-size:12px;"></div>
-          <div id="project-recent" style="margin-top:14px;"></div>
+          <div class="project-path-bar">
+            <input type="text" id="project-path-input" placeholder="Paste or type a folder path...">
+            <button type="button" class="btn ghost small" id="project-browse-btn" data-i18n="config_browse">Browse</button>
+            <button type="button" class="btn ghost small" id="project-switch-btn">Open</button>
+          </div>
+          <div id="project-browse-body" style="display:none;"></div>
+          <div id="project-switch-result" class="project-switch-result"></div>
+          <div id="project-recent"></div>
         </div>
         <div class="card">
           <h3 data-i18n="config_quick_setup">Quick setup</h3>
@@ -1361,32 +1379,186 @@ $('#sidebar-new-chat')?.addEventListener('click', () => {
 });
 $('#status-project-btn')?.addEventListener('click', () => activateTab('config'));
 
-async function loadSidebarRecentChats() {
+const ICON_EDIT_SM = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
+const ICON_TRASH_SM = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+const ICON_CHECK_SM = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+const ICON_X_SM = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+
+let _sidebarSearchTimer = null;
+
+async function loadSidebarRecentChats(queryOverride) {
   const listEl = $('#sidebar-recent-list');
   if (!listEl) return;
+  const searchEl = $('#sidebar-chat-search');
+  const q = (queryOverride !== undefined ? queryOverride : (searchEl ? searchEl.value : '')).trim();
+  const url = q ? `/api/chat/sessions?q=${encodeURIComponent(q)}` : '/api/chat/sessions';
   try {
-    const rows = await (await fetch('/api/chat/sessions')).json();
+    const rows = await (await fetch(url)).json();
     if (!Array.isArray(rows) || !rows.length) {
-      listEl.innerHTML = `<div class="recent-chat-empty">—</div>`;
+      listEl.innerHTML = `<div class="recent-chat-empty">${q ? 'No matching chats' : 'No chats in this project'}</div>`;
       return;
     }
     listEl.innerHTML = '';
-    rows.slice(0, 8).forEach(r => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'recent-chat-item' + (r.session_id === sessionId ? ' active' : '');
-      btn.textContent = r.title || r.session_id.slice(0, 12);
-      btn.title = r.title || r.session_id;
-      btn.addEventListener('click', async () => {
+    rows.forEach(r => {
+      const row = document.createElement('div');
+      row.className = 'recent-chat-row' + (r.session_id === sessionId ? ' active' : '');
+
+      const titleBtn = document.createElement('button');
+      titleBtn.type = 'button';
+      titleBtn.className = 'recent-chat-title';
+      const displayTitle = r.title || r.session_id.slice(0, 12);
+      titleBtn.textContent = displayTitle;
+      titleBtn.title = displayTitle;
+      titleBtn.addEventListener('click', async () => {
         activateTab('chat');
         $('#chat-log').innerHTML = '';
         await startSession(r.session_id);
         loadSidebarRecentChats();
       });
-      listEl.appendChild(btn);
+
+      const actions = document.createElement('span');
+      actions.className = 'recent-chat-actions';
+
+      const renameBtn = document.createElement('button');
+      renameBtn.type = 'button';
+      renameBtn.className = 'recent-act-btn';
+      renameBtn.title = 'Rename chat';
+      renameBtn.innerHTML = ICON_EDIT_SM;
+      renameBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (row.classList.contains('renaming')) return;
+        row.classList.add('renaming');
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'recent-chat-rename-input';
+        input.value = displayTitle;
+        input.maxLength = 80;
+        let finished = false;
+        const finish = async (save) => {
+          if (finished) return;
+          finished = true;
+          const next = input.value.trim();
+          row.classList.remove('renaming');
+          if (save && next && next !== displayTitle) {
+            try {
+              const res = await fetch(`/api/chat/sessions/${encodeURIComponent(r.session_id)}`, {
+                method: 'PATCH',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({title: next}),
+              });
+              if (res.ok) {
+                loadSidebarRecentChats();
+                if ($('#tab-history')?.classList.contains('active')) loadHistory();
+                return;
+              }
+            } catch (err) {}
+          }
+          input.replaceWith(titleBtn);
+        };
+        input.addEventListener('keydown', (ke) => {
+          if (ke.key === 'Enter') { ke.preventDefault(); finish(true); }
+          else if (ke.key === 'Escape') { ke.preventDefault(); finish(false); }
+        });
+        input.addEventListener('blur', () => finish(true));
+        titleBtn.replaceWith(input);
+        input.focus();
+        input.select();
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'recent-act-btn danger';
+      delBtn.title = 'Delete chat';
+      delBtn.innerHTML = ICON_TRASH_SM;
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        row.classList.add('confirming');
+        const origHtml = actions.innerHTML;
+        actions.innerHTML = '';
+
+        const okBtn = document.createElement('button');
+        okBtn.type = 'button';
+        okBtn.className = 'recent-act-btn confirm-del';
+        okBtn.title = 'Confirm delete';
+        okBtn.innerHTML = ICON_CHECK_SM;
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'recent-act-btn';
+        cancelBtn.title = 'Cancel';
+        cancelBtn.innerHTML = ICON_X_SM;
+
+        let timer = setTimeout(() => {
+          row.classList.remove('confirming');
+          actions.innerHTML = '';
+          actions.appendChild(renameBtn);
+          actions.appendChild(delBtn);
+        }, 4000);
+
+        cancelBtn.addEventListener('click', (ce) => {
+          ce.stopPropagation();
+          clearTimeout(timer);
+          row.classList.remove('confirming');
+          actions.innerHTML = '';
+          actions.appendChild(renameBtn);
+          actions.appendChild(delBtn);
+        });
+
+        okBtn.addEventListener('click', async (oe) => {
+          oe.stopPropagation();
+          clearTimeout(timer);
+          try {
+            await fetch(`/api/chat/sessions/${encodeURIComponent(r.session_id)}`, {method: 'DELETE'});
+            if (r.session_id === sessionId) {
+              if (chatEventSource) { chatEventSource.close(); chatEventSource = null; }
+              sessionId = null;
+              localStorage.removeItem(CHAT_SESSION_STORAGE_KEY);
+              $('#chat-log').innerHTML = '';
+            }
+            loadSidebarRecentChats();
+            if ($('#tab-history')?.classList.contains('active')) loadHistory();
+          } catch (err) {}
+        });
+
+        actions.appendChild(okBtn);
+        actions.appendChild(cancelBtn);
+      });
+
+      actions.appendChild(renameBtn);
+      actions.appendChild(delBtn);
+      row.appendChild(titleBtn);
+      row.appendChild(actions);
+      listEl.appendChild(row);
     });
   } catch (e) {}
 }
+
+(() => {
+  const searchEl = $('#sidebar-chat-search');
+  const clearEl = $('#sidebar-chat-search-clear');
+  if (!searchEl) return;
+  const syncClear = () => {
+    if (clearEl) clearEl.style.display = searchEl.value.trim() ? 'inline-flex' : 'none';
+  };
+  searchEl.addEventListener('input', () => {
+    syncClear();
+    clearTimeout(_sidebarSearchTimer);
+    _sidebarSearchTimer = setTimeout(() => loadSidebarRecentChats(), 160);
+  });
+  searchEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && searchEl.value) {
+      searchEl.value = '';
+      syncClear();
+      loadSidebarRecentChats('');
+    }
+  });
+  clearEl?.addEventListener('click', () => {
+    searchEl.value = '';
+    syncClear();
+    loadSidebarRecentChats('');
+    searchEl.focus();
+  });
+})();
 setTimeout(loadSidebarRecentChats, 150);
 
 // Empty-state centered composer sync
@@ -1810,10 +1982,12 @@ async function checkStatus() {
   if (subEl) subEl.textContent = parentPath;
   const projBtn = $('#status-project-btn');
   if (projBtn) projBtn.title = data.root ? `${data.root} — click to switch project` : 'Switch project';
-  const rootDisplay = $('#project-root-display');
-  if (rootDisplay) rootDisplay.value = data.root;
+  const rootNameEl = $('#project-root-name');
+  if (rootNameEl) rootNameEl.textContent = folderName;
+  const rootFullEl = $('#project-root-full');
+  if (rootFullEl) { rootFullEl.textContent = data.root || '-'; rootFullEl.title = data.root || ''; }
   const pathInput = $('#project-path-input');
-  if (pathInput && !pathInput.dataset.touched) pathInput.value = data.root;
+  if (pathInput && !pathInput.dataset.touched) pathInput.value = '';
   return data;
 }
 $('#init-banner-btn').addEventListener('click', async () => {
@@ -2090,6 +2264,58 @@ loadChatEffortSelector();
 
 // -- project folder switcher (Config tab) --------------------------------
 $('#project-path-input').addEventListener('input', (e) => { e.target.dataset.touched = '1'; });
+$('#project-path-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const val = e.target.value.trim();
+    if (val) switchProjectTo(val);
+  }
+});
+
+$('#project-pick-btn')?.addEventListener('click', async () => {
+  const btn = $('#project-pick-btn');
+  const result = $('#project-switch-result');
+  const origHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = 'Opening...';
+  result.textContent = '';
+  try {
+    const res = await fetch('/api/project/pick', {method: 'POST'});
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      if (data.path && !data.cancelled) {
+        await switchProjectTo(data.path);
+      }
+    } else {
+      browseProject();
+    }
+  } catch (e) {
+    browseProject();
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = origHtml;
+  }
+});
+
+const ICON_FOLDER_SM = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+
+function _buildBreadcrumbs(fullPath) {
+  const sep = fullPath.includes('\\') ? '\\' : '/';
+  const parts = fullPath.split(/[\\/]/).filter(Boolean);
+  const crumbs = [];
+  let acc = '';
+  parts.forEach((seg, idx) => {
+    if (idx === 0 && /^[A-Za-z]:$/.test(seg)) {
+      acc = seg + '\\';
+    } else if (idx === 0 && fullPath.startsWith('/')) {
+      acc = '/' + seg;
+    } else {
+      acc = acc.replace(/[\\/]+$/, '') + sep + seg;
+    }
+    crumbs.push({label: seg, path: acc});
+  });
+  return crumbs;
+}
 
 async function browseProject(path) {
   const qs = path ? ('?path=' + encodeURIComponent(path)) : '';
@@ -2104,26 +2330,64 @@ async function browseProject(path) {
   $('#project-path-input').value = data.path;
   $('#project-path-input').dataset.touched = '1';
   const sep = data.path.includes('\\') ? '\\' : '/';
-  let html = '<div class="mono-block" style="max-height:220px;">';
-  if (data.parent) {
-    html += `<div style="margin-bottom:4px;"><a href="#" class="project-browse-link" data-path="${esc(data.parent)}">${esc(t('proj_up'))}</a></div>`;
+  const crumbs = _buildBreadcrumbs(data.path);
+  const drives = Array.isArray(data.drives) ? data.drives : [];
+  const meta = data.dir_meta || {};
+
+  let html = '<div class="folder-explorer">';
+  html += '<div class="folder-explorer-bar">';
+  if (drives.length > 1) {
+    html += '<div class="folder-drives">';
+    for (const drv of drives) {
+      const active = data.path.toUpperCase().startsWith(drv.toUpperCase()) ? ' active' : '';
+      html += `<button type="button" class="folder-drive-btn${active}" data-path="${esc(drv)}">${esc(drv.replace(/\\$/, ''))}</button>`;
+    }
+    html += '</div>';
   }
-  if (data.dirs.length === 0) {
-    html += `<div class="empty" style="padding:6px 0;">${esc(t('proj_no_subfolders'))}</div>`;
-  }
-  for (const d of data.dirs) {
-    const full = data.path.replace(/[\\/]+$/, '') + sep + d;
-    html += `<div><a href="#" class="project-browse-link" data-path="${esc(full)}">${esc(d)}/</a></div>`;
-  }
+  html += '<div class="folder-crumbs">';
+  crumbs.forEach((c, i) => {
+    if (i > 0) html += '<span class="crumb-sep">›</span>';
+    html += `<button type="button" class="folder-crumb-btn" data-path="${esc(c.path)}">${esc(c.label)}</button>`;
+  });
   html += '</div>';
+  html += `<button type="button" class="btn small folder-select-here" data-path="${esc(data.path)}">Select here</button>`;
+  html += '</div>';
+
+  html += '<div class="folder-list">';
+  if (data.parent) {
+    html += `<button type="button" class="folder-row folder-row-up" data-path="${esc(data.parent)}"><span class="folder-row-name">..</span><span class="folder-row-hint">Parent folder</span></button>`;
+  }
+  if (!data.dirs.length) {
+    html += `<div class="recent-chat-empty" style="padding:10px;">${esc(t('proj_no_subfolders'))}</div>`;
+  } else {
+    for (const d of data.dirs) {
+      const full = data.path.replace(/[\\/]+$/, '') + sep + d;
+      const m = meta[d] || {};
+      let badges = '';
+      if (m.mazu) badges += '<span class="folder-badge mazu">mazu</span>';
+      if (m.git) badges += '<span class="folder-badge">git</span>';
+      html += `<button type="button" class="folder-row" data-path="${esc(full)}"><span class="folder-row-icon">${ICON_FOLDER_SM}</span><span class="folder-row-name">${esc(d)}</span><span class="folder-row-badges">${badges}</span></button>`;
+    }
+  }
+  html += '</div></div>';
+
   body.innerHTML = html;
   body.style.display = 'block';
-  $$('.project-browse-link', body).forEach(a => a.addEventListener('click', (e) => {
-    e.preventDefault();
-    browseProject(a.dataset.path);
-  }));
+  $$('.folder-drive-btn, .folder-crumb-btn, .folder-row', body).forEach(el => {
+    el.addEventListener('click', () => browseProject(el.dataset.path));
+  });
+  body.querySelector('.folder-select-here')?.addEventListener('click', (e) => {
+    switchProjectTo(e.currentTarget.dataset.path);
+  });
 }
-$('#project-browse-btn').addEventListener('click', () => browseProject($('#project-path-input').value.trim() || undefined));
+$('#project-browse-btn').addEventListener('click', () => {
+  const box = $('#project-browse-body');
+  if (box.style.display === 'block') {
+    box.style.display = 'none';
+    return;
+  }
+  browseProject($('#project-path-input').value.trim() || undefined);
+});
 
 async function switchProjectTo(path) {
   const result = $('#project-switch-result');
@@ -2138,16 +2402,25 @@ async function switchProjectTo(path) {
     return;
   }
   let msg = t('proj_switched', {root: data.root}) + (data.initialized ? '' : t('proj_not_initialized_suffix'));
-  if (sessionId) {
-    msg += t('proj_chat_still_old_suffix');
-    appendMsg('system', t('proj_chat_system_note', {root: data.root}));
-  }
+  // Strictly isolate chats per project: clear any open session from the old
+  // project so the user only sees and chats within the newly selected project.
+  if (chatEventSource) { chatEventSource.close(); chatEventSource = null; }
+  sessionId = null;
+  localStorage.removeItem(CHAT_SESSION_STORAGE_KEY);
+  const chatLog = $('#chat-log');
+  if (chatLog) chatLog.innerHTML = '';
+  const searchEl = $('#sidebar-chat-search');
+  if (searchEl) searchEl.value = '';
+  const clearEl = $('#sidebar-chat-search-clear');
+  if (clearEl) clearEl.style.display = 'none';
   result.textContent = msg;
   result.style.color = 'var(--ok)';
   $('#project-browse-body').style.display = 'none';
   delete $('#project-path-input').dataset.touched;
   checkStatus();
   loadRecentProjects();
+  loadSidebarRecentChats('');
+  if ($('#tab-history')?.classList.contains('active')) loadHistory();
 }
 $('#project-switch-btn').addEventListener('click', () => switchProjectTo($('#project-path-input').value.trim()));
 
@@ -2156,14 +2429,36 @@ async function loadRecentProjects() {
   const data = await (await fetch('/api/project/recent')).json();
   const projects = data.projects || [];
   if (!projects.length) { box.innerHTML = ''; return; }
-  let html = `<label style="display:block; margin-bottom:6px;">${esc(t('proj_recent_label'))}</label>`;
+  let html = `<div class="recent-proj-heading">${esc(t('proj_recent_label'))}</div><div class="recent-proj-list">`;
   for (const p of projects) {
-    html += `<div style="margin-bottom:4px;"><a href="#" class="recent-project-link" data-path="${esc(p)}">${esc(p)}</a></div>`;
+    const clean = String(p).replace(/[\\/]+$/, '');
+    const parts = clean.split(/[\\/]/).filter(Boolean);
+    const name = parts.length ? parts[parts.length - 1] : clean;
+    const parent = parts.length > 1 ? clean.slice(0, clean.length - name.length).replace(/[\\/]+$/, '') : '';
+    html += `<div class="recent-proj-row">
+      <button type="button" class="recent-proj-btn" data-path="${esc(p)}" title="${esc(p)}">
+        <span class="recent-proj-icon">${ICON_FOLDER_SM}</span>
+        <span class="recent-proj-copy">
+          <span class="recent-proj-name">${esc(name)}</span>
+          <span class="recent-proj-path">${esc(parent || p)}</span>
+        </span>
+      </button>
+      <button type="button" class="recent-proj-remove" data-path="${esc(p)}" title="Remove from recent" aria-label="Remove from recent">${ICON_X_SM}</button>
+    </div>`;
   }
+  html += '</div>';
   box.innerHTML = html;
-  $$('.recent-project-link', box).forEach(a => a.addEventListener('click', (e) => {
-    e.preventDefault();
-    switchProjectTo(a.dataset.path);
+  $$('.recent-proj-btn', box).forEach(btn => btn.addEventListener('click', () => {
+    switchProjectTo(btn.dataset.path);
+  }));
+  $$('.recent-proj-remove', box).forEach(btn => btn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    await fetch('/api/project/recent', {
+      method: 'DELETE',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({path: btn.dataset.path}),
+    });
+    loadRecentProjects();
   }));
 }
 
@@ -2267,6 +2562,36 @@ function _fmtNowTime() {
   return new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
 }
 
+function attachUserFooter(userEl, text, timeLabel) {
+  if (!userEl) return;
+  let footer = userEl.nextElementSibling;
+  if (footer && footer.classList.contains('user-footer')) return;
+  footer = document.createElement('div');
+  footer.className = 'msg-footer user-footer';
+
+  const timeEl = document.createElement('span');
+  timeEl.className = 'msg-footer-time';
+  timeEl.textContent = timeLabel || '';
+
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'msg-act-btn';
+  copyBtn.title = 'Copy';
+  copyBtn.innerHTML = ICON_COPY;
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text || userEl.textContent || '');
+      copyBtn.innerHTML = ICON_CHECK;
+      copyBtn.classList.add('copied');
+      setTimeout(() => { copyBtn.innerHTML = ICON_COPY; copyBtn.classList.remove('copied'); }, 1500);
+    } catch (e) {}
+  });
+
+  if (timeLabel) footer.appendChild(timeEl);
+  footer.appendChild(copyBtn);
+  userEl.insertAdjacentElement('afterend', footer);
+}
+
 function attachAssistantFooter(assistantEl, usageLine, timeLabel) {
   if (!assistantEl) return;
   let footer = assistantEl.nextElementSibling;
@@ -2333,13 +2658,17 @@ function renderMessageHistory(messages, sid, serverUsageNotes) {
   let assistantIdx = 0;
   for (const m of messages) {
     if (m.role === 'user' && typeof m.content === 'string') {
-      appendMsg('user', m.content);
+      const uEl = appendMsg('user', m.content);
+      attachUserFooter(uEl, m.content, _fmtTime(m.created_at));
     } else if (m.role === 'user' && Array.isArray(m.content)) {
       const images = m.content
         .filter(b => b.type === 'image')
         .map(b => ({media_type: b.source.media_type, data: b.source.data}));
       const text = m.content.filter(b => b.type === 'text').map(b => b.text).join('');
-      if (images.length || text) appendMsg('user', text, images);
+      if (images.length || text) {
+        const uEl = appendMsg('user', text, images);
+        attachUserFooter(uEl, text, _fmtTime(m.created_at));
+      }
     } else if (m.role === 'assistant' && Array.isArray(m.content)) {
       const text = m.content.filter(b => b.type === 'text').map(b => b.text).join('');
       if (text) {
@@ -2347,7 +2676,9 @@ function renderMessageHistory(messages, sid, serverUsageNotes) {
         setAssistantContent(el, text);
         const raw = savedUsage[String(assistantIdx)];
         const usageLine = typeof raw === 'string' ? raw : (raw && raw.note ? raw.note : '');
-        const timeStr = (raw && typeof raw === 'object' && raw.created_at) ? _fmtTime(raw.created_at) : '';
+        const timeStr = (raw && typeof raw === 'object' && raw.created_at)
+          ? _fmtTime(raw.created_at)
+          : _fmtTime(m.created_at);
         attachAssistantFooter(el, usageLine, timeStr);
         assistantIdx += 1;
       }
@@ -2380,7 +2711,7 @@ async function startSession(resumeId) {
   if ($('#chat-max-cost')) $('#chat-max-cost').value = data.max_cost != null ? String(data.max_cost) : '';
   if (resumeId) {
     const [history, serverUsageNotes] = await Promise.all([
-      fetch(`/api/chat/sessions/${sessionId}/messages`).then(r => r.json()),
+      fetch(`/api/chat/sessions/${sessionId}/messages?include_timestamps=1`).then(r => r.json()),
       fetch(`/api/chat/sessions/${sessionId}/usage-notes`).then(r => r.json()).catch(() => ({})),
     ]);
     renderMessageHistory(history, sessionId, serverUsageNotes);
@@ -2443,6 +2774,7 @@ async function startSession(resumeId) {
       appendMsg('system', `[usage] ${event.text}`);
     } else if (event.type === 'turn_done') {
       currentAssistantEl = null;
+      loadSidebarRecentChats();
     }
   };
 }
@@ -2573,6 +2905,7 @@ async function sendMessage() {
   const filesToSend = pendingFiles.map(f => ({filename: f.filename, data: f.data}));
   const sentImagePreviews = pendingImages.map(img => img.previewUrl);
   const sentEl = appendMsg('user', text, imagesToSend, filesToSend);
+  attachUserFooter(sentEl, text, _fmtNowTime());
   input.value = '';
   pendingImages = [];
   pendingFiles = [];

@@ -280,3 +280,87 @@ def test_delete_session_that_never_existed_is_a_clean_no_op(project):
     data = res.get_json()
     assert data["ok"] is True
     assert data["was_deleted"] is False
+
+
+def test_rename_and_search_sessions_by_title_and_message_content(project, monkeypatch):
+    monkeypatch.setattr(chat_session_module, "run_turn_stream", _end_turn_stream)
+    app = create_app(project, None, None)
+    client = app.test_client()
+
+    sid1 = client.post("/api/chat/start").get_json()["session_id"]
+    s1 = app.sessions[sid1]
+    client.post(f"/api/chat/{sid1}/message", json={"text": "fix quantum parser bug"})
+    _wait_for(s1.outbox, "turn_done")
+    s1.close()
+    s1.join(timeout=5)
+
+    sid2 = client.post("/api/chat/start").get_json()["session_id"]
+    s2 = app.sessions[sid2]
+    client.post(f"/api/chat/{sid2}/message", json={"text": "design landing page"})
+    _wait_for(s2.outbox, "turn_done")
+    s2.close()
+    s2.join(timeout=5)
+
+    # Rename sid1
+    r_ok = client.patch(f"/api/chat/sessions/{sid1}", json={"title": "  Parser   Refactor  "})
+    assert r_ok.status_code == 200
+    assert r_ok.get_json() == {"ok": True, "session_id": sid1, "title": "Parser Refactor"}
+
+    # Empty title rejected, unknown session 404
+    assert client.patch(f"/api/chat/sessions/{sid1}", json={"title": "   "}).status_code == 400
+    assert client.patch("/api/chat/sessions/does-not-exist", json={"title": "X"}).status_code == 404
+
+    # Search by renamed title
+    by_title = client.get("/api/chat/sessions?q=refactor").get_json()
+    assert [r["session_id"] for r in by_title] == [sid1]
+    assert by_title[0]["title"] == "Parser Refactor"
+
+    # Search by message body
+    by_body = client.get("/api/chat/sessions?q=quantum").get_json()
+    assert [r["session_id"] for r in by_body] == [sid1]
+
+    by_other = client.get("/api/chat/sessions?q=landing").get_json()
+    assert [r["session_id"] for r in by_other] == [sid2]
+
+    # include_timestamps=1 returns real created_at on every message
+    ts_msgs = client.get(f"/api/chat/sessions/{sid1}/messages?include_timestamps=1").get_json()
+    assert len(ts_msgs) == 2
+    assert all(isinstance(m.get("created_at"), str) and "T" in m["created_at"] for m in ts_msgs)
+
+
+def test_chat_sessions_are_strictly_isolated_per_project(project, tmp_path, monkeypatch):
+    monkeypatch.setattr(chat_session_module, "run_turn_stream", _end_turn_stream)
+    proj_b = tmp_path / "project_b"
+    proj_b.mkdir()
+    (proj_b / ".mazu").mkdir()
+
+    app = create_app(project, None, None)
+    client = app.test_client()
+
+    # Create a chat in project A
+    sid_a = client.post("/api/chat/start").get_json()["session_id"]
+    s_a = app.sessions[sid_a]
+    client.post(f"/api/chat/{sid_a}/message", json={"text": "project alpha secret"})
+    _wait_for(s_a.outbox, "turn_done")
+    s_a.close()
+    s_a.join(timeout=5)
+    assert [r["session_id"] for r in client.get("/api/chat/sessions").get_json()] == [sid_a]
+
+    # Switch to project B -> must see ZERO chats from project A
+    sw = client.post("/api/project/switch", json={"path": str(proj_b)})
+    assert sw.status_code == 200
+    assert client.get("/api/chat/sessions").get_json() == []
+
+    # Create a chat in project B -> only project B's chat appears
+    sid_b = client.post("/api/chat/start").get_json()["session_id"]
+    s_b = app.sessions[sid_b]
+    client.post(f"/api/chat/{sid_b}/message", json={"text": "project beta notes"})
+    _wait_for(s_b.outbox, "turn_done")
+    s_b.close()
+    s_b.join(timeout=5)
+    assert [r["session_id"] for r in client.get("/api/chat/sessions").get_json()] == [sid_b]
+
+    # Switch back to project A -> only project A's chat appears
+    sw_back = client.post("/api/project/switch", json={"path": str(project)})
+    assert sw_back.status_code == 200
+    assert [r["session_id"] for r in client.get("/api/chat/sessions").get_json()] == [sid_a]

@@ -1,7 +1,11 @@
 import base64
 import dataclasses
 import json
+import os
 import queue
+import string
+import subprocess
+import sys
 from pathlib import Path
 
 from mazu.action_log.store import ActionLogStore
@@ -301,10 +305,8 @@ def create_app(
 
     @app.get("/api/project/browse")
     def browse_project():
-        # A minimal server-side directory browser -- the only practical way to give
-        # a plain browser tab (no Electron/native file-system access) an "Open
-        # Folder" experience: list subdirectories of a path, let the client click
-        # into them. Never lists files, never reads file contents.
+        # A server-side directory browser with drive shortcuts and repo metadata
+        # so the built-in explorer feels responsive alongside the native OS picker.
         raw = request.args.get("path") or str(project["root"])
         try:
             target = Path(raw).expanduser().resolve()
@@ -312,17 +314,75 @@ def create_app(
             return jsonify({"error": f"Invalid path: {e}"}), 400
         if not target.exists() or not target.is_dir():
             return jsonify({"error": f"Not a directory: {target}"}), 400
+        dir_meta: dict[str, dict[str, bool]] = {}
         try:
-            dirs = sorted(
-                p.name for p in target.iterdir() if p.is_dir() and not p.name.startswith(".")
+            sub_paths = sorted(
+                (p for p in target.iterdir() if p.is_dir() and not p.name.startswith(".")),
+                key=lambda p: p.name.lower(),
             )
+            dirs = [p.name for p in sub_paths]
+            for p in sub_paths:
+                try:
+                    dir_meta[p.name] = {
+                        "git": (p / ".git").exists(),
+                        "mazu": (p / ".mazu").exists(),
+                    }
+                except OSError:
+                    dir_meta[p.name] = {"git": False, "mazu": False}
         except PermissionError:
             dirs = []
+        drives: list[str] = []
+        if os.name == "nt":
+            for letter in string.ascii_uppercase:
+                drive = f"{letter}:\\"
+                if os.path.exists(drive):
+                    drives.append(drive)
         return jsonify({
             "path": str(target),
             "parent": str(target.parent) if target.parent != target else None,
             "dirs": dirs,
+            "dir_meta": dir_meta,
+            "drives": drives,
         })
+
+    @app.post("/api/project/pick")
+    def pick_project_folder():
+        """Open the native OS folder-picker dialog on the local machine and
+        return the chosen directory path (or cancelled=True if dismissed).
+        """
+        initial = str(project["root"])
+        picker_code = (
+            "import sys, tkinter as tk\n"
+            "from tkinter import filedialog\n"
+            "root = tk.Tk()\n"
+            "root.withdraw()\n"
+            "root.attributes('-topmost', True)\n"
+            "root.update()\n"
+            "chosen = filedialog.askdirectory(initialdir=sys.argv[1], title='Select project folder', mustexist=True)\n"
+            "root.destroy()\n"
+            "sys.stdout.write(chosen or '')\n"
+        )
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-c", picker_code, initial],
+                capture_output=True,
+                text=True,
+                timeout=300,
+                check=False,
+            )
+        except Exception as e:
+            return jsonify({"ok": False, "error": f"Native folder picker unavailable: {e}"}), 501
+        if proc.returncode != 0:
+            err = (proc.stderr or "").strip() or "Native folder picker failed"
+            return jsonify({"ok": False, "error": err}), 501
+        chosen = (proc.stdout or "").strip()
+        if not chosen:
+            return jsonify({"ok": True, "path": None, "cancelled": True})
+        try:
+            resolved = str(Path(chosen).expanduser().resolve())
+        except (OSError, RuntimeError):
+            resolved = chosen
+        return jsonify({"ok": True, "path": resolved, "cancelled": False})
 
     @app.post("/api/project/switch")
     def switch_project():
@@ -356,6 +416,18 @@ def create_app(
         # showing the project you're already in as a switch target is just clutter.
         current = str(project["root"])
         return jsonify({"projects": [p for p in _load_recent_projects() if p != current]})
+
+    @app.delete("/api/project/recent")
+    def remove_recent_project():
+        body = request.get_json(silent=True) or {}
+        target = (body.get("path") or "").strip()
+        if not target:
+            return jsonify({"error": "path is required"}), 400
+        path = _recent_projects_path()
+        entries = [p for p in _load_recent_projects() if p != target]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(entries[:_RECENT_PROJECTS_LIMIT]), encoding="utf-8")
+        return jsonify({"ok": True})
 
     @app.post("/api/init")
     def init_project():
@@ -519,8 +591,12 @@ def create_app(
         db_path = _chat_db_path()
         if not db_path.exists():
             return jsonify([])
+        q = (request.args.get("q") or "").strip()
         chat_store = ChatStore(db_path)
-        rows = chat_store.list_sessions(limit=50)
+        if q:
+            rows = chat_store.search_sessions(q, limit=50)
+        else:
+            rows = chat_store.list_sessions(limit=50)
         chat_store.close()
         return jsonify([dict(r) for r in rows])
 
@@ -529,8 +605,19 @@ def create_app(
         db_path = _chat_db_path()
         if not db_path.exists():
             return jsonify([])
+        include_ts = (request.args.get("include_timestamps") or "").lower() in ("1", "true", "yes")
         chat_store = ChatStore(db_path)
-        messages = chat_store.get_messages(session_id)
+        if include_ts:
+            rows = chat_store.conn.execute(
+                "SELECT role, content, created_at FROM chat_messages WHERE session_id = ? ORDER BY seq ASC",
+                (session_id,),
+            ).fetchall()
+            messages = [
+                {"role": r["role"], "content": json.loads(r["content"]), "created_at": r["created_at"]}
+                for r in rows
+            ]
+        else:
+            messages = chat_store.get_messages(session_id)
         chat_store.close()
         return jsonify(messages)
 
@@ -540,6 +627,22 @@ def create_app(
 
         return jsonify(load_chat_usage_notes(_chat_db_path(), session_id))
 
+    @app.patch("/api/chat/sessions/<session_id>")
+    def rename_chat_session(session_id: str):
+        body = request.get_json(silent=True) or {}
+        raw_title = body.get("title")
+        if not isinstance(raw_title, str) or not raw_title.strip():
+            return jsonify({"error": "title must be a non-empty string"}), 400
+        db_path = _chat_db_path()
+        if not db_path.exists():
+            return jsonify({"error": "session not found"}), 404
+        chat_store = ChatStore(db_path)
+        new_title = chat_store.rename_session(session_id, raw_title)
+        chat_store.close()
+        if new_title is None:
+            return jsonify({"error": "session not found"}), 404
+        return jsonify({"ok": True, "session_id": session_id, "title": new_title})
+
     @app.delete("/api/chat/sessions/<session_id>")
     def delete_chat_session(session_id: str):
         db_path = _chat_db_path()
@@ -547,6 +650,13 @@ def create_app(
         if db_path.exists():
             chat_store = ChatStore(db_path)
             was_deleted = chat_store.delete_session(session_id)
+            try:
+                chat_store.conn.execute(
+                    "DELETE FROM chat_usage_notes WHERE session_id = ?", (session_id,)
+                )
+                chat_store.conn.commit()
+            except Exception:
+                pass
             chat_store.close()
         # If the session is still live in this process, close its background
         # thread too -- otherwise it keeps running (and could re-create the very
