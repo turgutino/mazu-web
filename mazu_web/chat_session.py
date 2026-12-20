@@ -429,6 +429,7 @@ class ChatSession:
             new_messages, compacted = compact_if_needed(
                 self.messages, self.model, usage_store=self.usage_store,
                 session_id=self.session_id, on_compacted=on_compacted,
+                system_prompt=self.system_prompt,
             )
             if self.max_cost is not None:
                 self.total_cost = self.usage_store.summary(session_id=self.session_id)["total_cost"]
