@@ -782,6 +782,10 @@ def create_app(
         if err:
             return err
 
+        raw_verify_cmd = (body.get("verify_command") or "").strip() or None
+        if raw_verify_cmd is None and body.get("verify"):
+            raw_verify_cmd = "auto"
+
         payload, status = _start_task(
             "run",
             lambda: RunSession(
@@ -796,6 +800,8 @@ def create_app(
                 from_checkpoint_id=from_checkpoint_id,
                 branch_name=branch_name,
                 auto_commit_baseline=bool(body.get("auto_commit_baseline", False)),
+                verify_command=raw_verify_cmd,
+                rollback_on_fail=bool(body.get("rollback_on_fail", False)),
             ),
         )
         return jsonify(payload), status

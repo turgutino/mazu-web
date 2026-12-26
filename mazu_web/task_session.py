@@ -81,6 +81,8 @@ class RunSession:
         from_checkpoint_id: str | None,
         branch_name: str | None,
         auto_commit_baseline: bool = False,
+        verify_command: str | None = None,
+        rollback_on_fail: bool = False,
     ) -> None:
         self.task_id = str(uuid.uuid4())
         self.outbox: "queue.Queue[dict]" = queue.Queue()
@@ -89,7 +91,7 @@ class RunSession:
             args=(
                 root, task, model, max_steps, checkpoint_every, allow_shell, keep_checkpoints,
                 max_cost, shell_allowlist, dry_run, resume_run_id, from_checkpoint_id, branch_name,
-                auto_commit_baseline,
+                auto_commit_baseline, verify_command, rollback_on_fail,
             ),
             daemon=True,
         )
@@ -105,7 +107,7 @@ class RunSession:
     def _run(
         self, root, task, model, max_steps, checkpoint_every, allow_shell, keep_checkpoints,
         max_cost, shell_allowlist, dry_run, resume_run_id, from_checkpoint_id, branch_name,
-        auto_commit_baseline,
+        auto_commit_baseline, verify_command=None, rollback_on_fail=False,
     ) -> None:
         load_config()  # see ChatSession._run's comment on why this matters here
         writer = _QueueWriter(self.outbox)
@@ -180,6 +182,7 @@ class RunSession:
                         run_store=run_store, resume_messages=resume_messages,
                         origin_checkpoint_id=origin_checkpoint_id, parent_run_id=parent_run_id,
                         branch_name=branch_name, auto_commit_baseline=auto_commit_baseline,
+                        verify_command=verify_command, rollback_on_fail=rollback_on_fail,
                     )
                 finally:
                     memory_store.close()
