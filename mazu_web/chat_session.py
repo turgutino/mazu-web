@@ -320,6 +320,7 @@ class ChatSession:
             self.system_prompt = build_system_prompt(
                 self.memory_store, self.skill_manager, query=user_input,
                 global_memory_store=self.global_memory_store,
+                root=self.root,
             )
             if self.system_prompt.strip() != "":
                 self.outbox.put({"type": "info", "text": "loaded prior context relevant to this task"})
