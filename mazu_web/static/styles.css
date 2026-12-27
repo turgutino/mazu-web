@@ -2495,3 +2495,75 @@ details.clean-disclosure .disclosure-body { padding: 16px 18px; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---- Smart Queued Messages Tray & Stop Button ---- */
+#chat-queue-tray {
+  display: none;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 8px;
+  width: 100%;
+  max-width: 780px;
+}
+.queue-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  font-size: 12.5px;
+}
+.queue-badge {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  background: var(--overlay-2);
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.queue-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queue-act-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 2px 7px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.queue-act-btn:hover { background: var(--overlay-2); color: var(--text-strong); }
+.queue-act-btn.del { padding: 1px 6px; font-size: 13px; line-height: 1.1; }
+.queue-act-btn.del:hover { color: var(--bad); border-color: var(--bad); }
+
+#chat-input-pill #chat-stop {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 10px;
+  background: var(--overlay-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text-strong);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+#chat-input-pill #chat-stop:hover:not(:disabled) {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+#chat-input-pill #chat-stop:disabled { opacity: 0.45; cursor: default; }

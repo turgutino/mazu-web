@@ -200,6 +200,7 @@ class ChatSession:
         self.inbox: "queue.Queue[dict | str]" = queue.Queue()
         self.outbox: "queue.Queue[dict]" = queue.Queue()
         self._confirm_response: "queue.Queue[bool]" = queue.Queue()
+        self._stop_requested = threading.Event()
 
         provider_name, model_name = _split_model(model or default_model())
         self.resolved_model = f"{provider_name}:{model_name}"
@@ -236,6 +237,14 @@ class ChatSession:
 
     def set_auto_verify(self, enabled: bool) -> None:
         self.auto_verify = enabled
+
+    def stop_turn(self) -> None:
+        """Signals the active turn to stop cleanly between rounds/tools."""
+        self._stop_requested.set()
+        try:
+            self._confirm_response.put_nowait(False)
+        except queue.Full:
+            pass
 
     def set_max_cost(self, max_cost: float | None) -> None:
         if max_cost is not None and not self.cost_trackable:
@@ -508,12 +517,21 @@ class ChatSession:
             })
 
     def _run_until_done(self, messages_before_turn: list[dict]) -> None:
+        self._stop_requested.clear()
         provider_name, model_name = _split_model(self.resolved_model)
         loop_guard = ToolLoopGuard()
         undo_state: dict = {"checkpoint_id": None, "edited": False}
         verify_attempts = 0
         max_verify_retries = 2
         while True:
+            if self._stop_requested.is_set():
+                self.outbox.put({"type": "info", "text": "Stopped current turn."})
+                self.outbox.put({
+                    "type": "turn_done",
+                    "undo_checkpoint_id": undo_state["checkpoint_id"],
+                    "stopped": True,
+                })
+                return
             if self.max_cost is not None:
                 self.total_cost = self.usage_store.summary(session_id=self.session_id)["total_cost"]
                 if self.total_cost >= self.max_cost:
@@ -814,6 +832,14 @@ class ChatSession:
         tool_results = []
         for block in response.content:
             if block["type"] != "tool_use":
+                continue
+            if self._stop_requested.is_set():
+                tool_results.append({
+                    "type": "tool_result",
+                    "tool_use_id": block["id"],
+                    "content": "Skipped because the user stopped the current turn.",
+                    "is_error": True,
+                })
                 continue
             tool = self.registry.get(block["name"])
             if tool is None:

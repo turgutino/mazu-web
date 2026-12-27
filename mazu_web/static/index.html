@@ -104,6 +104,7 @@
     <div id="chat-log"></div>
     <div id="chat-input-row">
       <div id="chat-vision-warning" class="warn-banner" style="display:none; margin-bottom:8px;"></div>
+      <div id="chat-queue-tray"></div>
       <div id="chat-pending-attachments"></div>
       <div id="chat-input-pill">
         <textarea id="chat-input" rows="2" placeholder="Describe a task..." data-i18n-placeholder="chat_placeholder"></textarea>
@@ -205,6 +206,7 @@
                 <div id="popover-model-list"></div>
               </div>
             </div>
+            <button type="button" class="btn" id="chat-stop" title="Stop current turn" aria-label="Stop" style="display:none;"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
             <button class="btn" id="chat-send" data-i18n-title="chat_send" title="Send" aria-label="Send"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
           </div>
         </div>
@@ -2980,16 +2982,24 @@ async function startSession(resumeId) {
       appendConfirm(event.tool_name, event.tool_input);
     } else if (event.type === 'error') {
       currentAssistantEl = null;
+      setTurnBusy(false);
       appendMsg('error', `[error] ${event.text}`);
     } else if (event.type === 'cost_limit') {
       currentAssistantEl = null;
+      setTurnBusy(false);
       appendMsg('error', `[cost] ${event.text}`);
     } else if (event.type === 'session_usage') {
       appendMsg('system', `[usage] ${event.text}`);
     } else if (event.type === 'turn_done') {
       currentAssistantEl = null;
+      setTurnBusy(false);
       if (event.undo_checkpoint_id) attachUndoButton(event.undo_checkpoint_id);
       loadSidebarRecentChats();
+      if (!event.stopped && queuedMessages.length > 0) {
+        const nextPayload = queuedMessages.shift();
+        renderQueuedTray();
+        _dispatchChatPayload(nextPayload);
+      }
     }
   };
 }
@@ -3112,41 +3122,132 @@ $('#chat-input').addEventListener('paste', async (e) => {
   }
 });
 
-async function sendMessage() {
+let isTurnBusy = false;
+let queuedMessages = [];
+
+function setTurnBusy(busy) {
+  isTurnBusy = !!busy;
+  const stopBtn = $('#chat-stop');
+  if (stopBtn) {
+    stopBtn.style.display = isTurnBusy ? 'inline-flex' : 'none';
+    stopBtn.disabled = false;
+  }
   const input = $('#chat-input');
-  const text = input.value.trim();
-  if (!text && !pendingImages.length && !pendingFiles.length) return;
-  const imagesToSend = pendingImages.map(img => ({media_type: img.media_type, data: img.data}));
-  const filesToSend = pendingFiles.map(f => ({filename: f.filename, data: f.data}));
-  const sentImagePreviews = pendingImages.map(img => img.previewUrl);
+  if (input) {
+    input.placeholder = isTurnBusy ? 'Type next message to queue...' : (t('chat_placeholder') || 'Describe a task...');
+  }
+}
+
+function renderQueuedTray() {
+  const tray = $('#chat-queue-tray');
+  if (!tray) return;
+  tray.innerHTML = '';
+  if (!queuedMessages.length) {
+    tray.style.display = 'none';
+    return;
+  }
+  tray.style.display = 'flex';
+  queuedMessages.forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = 'queue-item';
+    const badge = document.createElement('span');
+    badge.className = 'queue-badge';
+    badge.textContent = queuedMessages.length > 1 ? `Queued #${idx + 1}` : 'Queued';
+    const label = document.createElement('span');
+    label.className = 'queue-text';
+    const attCount = (item.images?.length || 0) + (item.files?.length || 0);
+    const attSuffix = attCount ? ` (+${attCount} file${attCount > 1 ? 's' : ''})` : '';
+    label.textContent = (item.text || '(attachments)') + attSuffix;
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'queue-act-btn';
+    editBtn.textContent = 'Edit';
+    editBtn.addEventListener('click', () => {
+      const [removed] = queuedMessages.splice(idx, 1);
+      renderQueuedTray();
+      const input = $('#chat-input');
+      if (input) {
+        input.value = removed.text || '';
+        input.focus();
+      }
+      if (removed.images?.length) {
+        pendingImages = removed.images.map((img, i) => ({...img, previewUrl: removed.imagePreviews?.[i]}));
+      }
+      if (removed.files?.length) {
+        pendingFiles = removed.files;
+      }
+      renderPendingAttachments();
+    });
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'queue-act-btn del';
+    delBtn.title = 'Remove from queue';
+    delBtn.textContent = '×';
+    delBtn.addEventListener('click', () => {
+      queuedMessages.splice(idx, 1);
+      renderQueuedTray();
+    });
+    row.appendChild(badge);
+    row.appendChild(label);
+    row.appendChild(editBtn);
+    row.appendChild(delBtn);
+    tray.appendChild(row);
+  });
+}
+
+async function _dispatchChatPayload(payload) {
+  const {text, images: imagesToSend, files: filesToSend, imagePreviews: sentImagePreviews} = payload;
   const sentEl = appendMsg('user', text, imagesToSend, filesToSend);
   attachUserFooter(sentEl, text, _fmtNowTime());
-  input.value = '';
-  pendingImages = [];
-  pendingFiles = [];
-  renderPendingAttachments();
+  setTurnBusy(true);
   if (!sessionId) await startSession();
   const res = await fetch(`/api/chat/${sessionId}/message`, {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({text, images: imagesToSend, files: filesToSend}),
   });
   if (!res.ok) {
+    setTurnBusy(false);
     const data = await res.json().catch(() => ({}));
-    // Real bug found live: on rejection (e.g. an oversized image, or a model
-    // that can't see images), the optimistically-appended bubble above stayed
-    // in the log looking identical to a real, successfully-sent message, and
-    // the typed text/attachments were already cleared from the compose box --
-    // so the user had to notice a small error line below and retype
-    // everything from memory. Now: visibly mark that exact bubble as failed,
-    // and restore its text/attachments into the compose box so nothing is lost.
+    const input = $('#chat-input');
     sentEl.classList.add('msg-failed');
-    input.value = text;
+    if (input) input.value = text;
     pendingImages = imagesToSend.map((img, i) => ({...img, previewUrl: sentImagePreviews[i]}));
     pendingFiles = filesToSend;
     renderPendingAttachments();
     appendMsg('error', data.error || t('chat_send_failed'));
   }
 }
+
+async function sendMessage() {
+  const input = $('#chat-input');
+  const text = input.value.trim();
+  if (!text && !pendingImages.length && !pendingFiles.length) return;
+  const payload = {
+    text,
+    images: pendingImages.map(img => ({media_type: img.media_type, data: img.data})),
+    files: pendingFiles.map(f => ({filename: f.filename, data: f.data})),
+    imagePreviews: pendingImages.map(img => img.previewUrl),
+  };
+  input.value = '';
+  pendingImages = [];
+  pendingFiles = [];
+  renderPendingAttachments();
+  if (isTurnBusy) {
+    queuedMessages.push(payload);
+    renderQueuedTray();
+    return;
+  }
+  await _dispatchChatPayload(payload);
+}
+
+$('#chat-stop')?.addEventListener('click', async () => {
+  if (!sessionId || !isTurnBusy) return;
+  const stopBtn = $('#chat-stop');
+  if (stopBtn) stopBtn.disabled = true;
+  try {
+    await fetch(`/api/chat/${sessionId}/stop`, {method: 'POST'});
+  } catch (_) {}
+});
 
 $('#auto-approve-toggle').addEventListener('change', async (e) => {
   if (!sessionId) return; // no live session yet -- picked up by startSession() on first send
@@ -3258,6 +3359,9 @@ $('#chat-new-btn').addEventListener('click', () => {
   if (chatEventSource) { chatEventSource.close(); chatEventSource = null; }
   sessionId = null;
   currentAssistantEl = null;
+  queuedMessages = [];
+  renderQueuedTray();
+  setTurnBusy(false);
   localStorage.removeItem(CHAT_SESSION_STORAGE_KEY);
   $('#chat-log').innerHTML = '';
   $('#model-badge').textContent = '-';

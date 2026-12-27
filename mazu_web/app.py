@@ -731,6 +731,14 @@ def create_app(
         session.set_auto_verify(enabled)
         return jsonify({"ok": True, "auto_verify": session.auto_verify})
 
+    @app.post("/api/chat/<session_id>/stop")
+    def chat_stop_turn(session_id: str):
+        session = chat_sessions.get(session_id)
+        if session is None:
+            return jsonify({"error": "unknown session"}), 404
+        session.stop_turn()
+        return jsonify({"ok": True})
+
     @app.post("/api/chat/<session_id>/max_cost")
     def chat_set_max_cost(session_id: str):
         session = chat_sessions.get(session_id)
