@@ -1661,7 +1661,7 @@ async function loadMissionQueue() {
     if (startBtn) startBtn.style.display = data.running ? 'none' : '';
     if (stopBtn) stopBtn.style.display = data.running ? '' : 'none';
     if (data.running && !_mqPollTimer) {
-      _mqPollTimer = setInterval(loadMissionQueue, 3000);
+      _mqPollTimer = setInterval(loadMissionQueue, 2000);
     } else if (!data.running && _mqPollTimer) {
       clearInterval(_mqPollTimer);
       _mqPollTimer = null;
@@ -1672,16 +1672,23 @@ async function loadMissionQueue() {
       list.innerHTML = '<div class="recent-chat-empty">No queued missions</div>';
       return;
     }
-    list.innerHTML = items.map(m => `
+    list.innerHTML = items.map(m => {
+      const liveText = (m.status === 'running' && m.live_log) ? m.live_log.trim() : '';
+      const doneText = (m.status !== 'running' && (m.summary || m.error)) ? (m.summary || m.error).trim() : '';
+      const logHtml = liveText
+        ? `<pre class="mq-live-log">${esc(liveText.slice(-1200))}</pre>`
+        : (doneText ? `<details class="mq-log-details"><summary>View output</summary><pre class="mq-live-log">${esc(doneText.slice(-1500))}</pre></details>` : '');
+      return `
       <div class="mq-item ${esc(m.status)}">
         <div class="mq-item-top">
           <span class="mq-item-badge">${esc(m.status)}</span>
           <span class="mq-item-goal">${esc(m.goal)}</span>
           ${m.status !== 'running' ? `<button type="button" class="mq-del" data-id="${m.id}" title="Remove">×</button>` : ''}
         </div>
-        ${(m.summary || m.error) ? `<div class="mq-item-sub">${esc((m.summary || m.error).slice(0, 160))}</div>` : ''}
+        ${logHtml}
         ${m.checkpoint_id && m.status !== 'pending' ? `<button type="button" class="drawer-link mq-undo" data-cp="${esc(m.checkpoint_id)}">Undo to pre-mission</button>` : ''}
-      </div>`).join('');
+      </div>`;
+    }).join('');
     $$('.mq-del', list).forEach(b => b.addEventListener('click', async () => {
       await fetch(`/api/missions/${b.dataset.id}`, {method: 'DELETE'});
       loadMissionQueue();

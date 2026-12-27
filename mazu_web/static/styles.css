@@ -2711,3 +2711,13 @@ details.clean-disclosure .disclosure-body { padding: 16px 18px; }
 .mq-del { background: none; border: none; color: var(--dim); cursor: pointer; font-size: 14px; padding: 0 3px; }
 .mq-del:hover { color: var(--bad); }
 .mq-item-sub { margin-top: 4px; font-size: 11px; color: var(--muted); }
+.mq-live-log {
+  margin: 6px 0 4px; padding: 6px 8px; border-radius: 6px;
+  background: var(--bg); border: 1px solid var(--border);
+  font-family: var(--font-mono); font-size: 10.5px; line-height: 1.45;
+  color: var(--muted); white-space: pre-wrap; word-break: break-word;
+  max-height: 150px; overflow-y: auto;
+}
+.mq-log-details > summary {
+  margin-top: 4px; font-size: 11px; color: var(--muted); cursor: pointer;
+}

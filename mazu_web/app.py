@@ -779,6 +779,10 @@ def create_app(
             store.close()
         runner = mission_runners.get(str(project["root"]))
         running = bool(runner is not None and runner.is_running)
+        if runner is not None:
+            for item in items:
+                if item["status"] == "running":
+                    item["live_log"] = runner.get_live_log(item["id"])
         return jsonify({"running": running, "items": items})
 
     @app.post("/api/missions")
