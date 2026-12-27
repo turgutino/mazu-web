@@ -1107,7 +1107,7 @@ code {
   gap: 16px;
   align-items: center;
 }
-#chat-log > * { width: 100%; max-width: 780px; }
+#chat-log > * { width: 100%; max-width: 780px; flex-shrink: 0; }
 .msg {
   padding: 12px 16px;
   white-space: pre-wrap;
