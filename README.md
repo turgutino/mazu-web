@@ -2,7 +2,7 @@
 
 A local browser UI for [Mazu](https://github.com/turgutino/Mazu) -- the core coding-agent CLI stays terminal-first and dependency-light; this is a separate, optional companion for people who'd rather work in a browser tab.
 
-Ships as its own package (`mazu-web`, console script `mazu-web`) so Mazu's core install never pulls in a web framework just to run `mazu chat` in a terminal. Depends on `mazu[documents]>=0.24.0`; 150+ tests.
+Ships as its own package (`mazu-web`, console script `mazu-web`) so Mazu's core install never pulls in a web framework just to run `mazu chat` in a terminal. Depends on `mazu[documents]>=0.26.0`; 165+ tests.
 
 ## What it does
 
@@ -10,7 +10,9 @@ Full parity with the terminal command surface -- every route calls straight into
 
 Known gaps versus the terminal: `mazu memory-belief` (observation-only belief logging) and `mazu bench` have no web equivalent. The Chat tab keeps its own copy of the chat loop (`mazu_web/chat_session.py`) instead of calling the core one, so future loop-level changes in `mazu` do not reach it automatically (it now supports `max_cost` limits and final session spend totals); Run, Explore, and Council call the same functions as the terminal.
 
-- **Chat** -- the same turn logic as `mazu chat`, streamed over Server-Sent Events instead of printed to a terminal. Also supports attaching an image or a document (`.docx`/`.pdf`/`.xlsx`/`.pptx`, extracted to plain text), a live per-provider model picker (real API-backed, not a single hardcoded default), and reasoning-effort control for models that support it -- the model and effort controls apply to the session immediately, not just to a brand-new chat, and both warn (rather than silently no-op) when the currently selected model doesn't actually support what's being asked of it.
+- **Chat** -- streamed over Server-Sent Events with Warm Obsidian Dark/Light themes, collapsible live **Thought process** & **Tool Activity Timeline**, colorized green `+`/red `-` **Diff confirm cards**, **Plan Mode** (read-only), **Auto-verify edits** (automatic test-and-heal), live **Mission Checklist**, **Critic review**, inline **Playwright browser screenshots**, end-of-turn **Delivery Package** with 1-click **Accept / Undo**, smart mid-turn **Queued message tray** + **Stop**, live DeepSeek balance & native currency cost, and full SQLite persistence of messages, timestamps, costs, and visual cards across browser refreshes and PC reboots.
+- **Mission Queue (Context drawer)** -- queue multiple goals, run them unattended in the background with live stdout logs, wide full-report modal, per-mission pre-run checkpoints, and 1-click **Revert**.
+- **Usage & Settings** -- clean 3-view navigation (**Chat**, **Usage**, **Settings**) plus a toggleable right **Context** drawer (Mission Queue, Checkpoints, Memory), native folder picker, per-project chat isolation with search/rename/delete, and automatic persistence of the last selected project across restarts.
 - **Run** -- one-shot autonomous tasks (`mazu run`), streamed.
 - **Explore** -- parallel branch comparison (`mazu explore`), streamed, with a live multi-model picker and a best-effort test-command suggestion (pytest/npm/go/cargo/maven/gradle markers) pre-filling the optional field instead of leaving it blank.
 - **Council** -- ask multiple models independently, one lead synthesizes (`mazu council`), streamed.
@@ -28,7 +30,7 @@ Run and Explore and Council share one server-wide lock: all three wrap print()-o
 pip install mazu-web
 ```
 
-Depends on the core [`mazu`](https://pypi.org/project/mazu/) package (`mazu[documents]>=0.24.0`, pulled from PyPI automatically).
+Depends on the core [`mazu`](https://pypi.org/project/mazu/) package (`mazu[documents]>=0.26.0`, pulled from PyPI automatically).
 
 ## Run
 
