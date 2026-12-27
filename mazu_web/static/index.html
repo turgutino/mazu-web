@@ -1679,7 +1679,7 @@ async function loadMissionQueue() {
           <span class="mq-item-goal">${esc(m.goal)}</span>
           ${m.status !== 'running' ? `<button type="button" class="mq-del" data-id="${m.id}" title="Remove">×</button>` : ''}
         </div>
-        ${m.summary ? `<div class="mq-item-sub">${esc(m.summary.slice(0, 120))}</div>` : ''}
+        ${(m.summary || m.error) ? `<div class="mq-item-sub">${esc((m.summary || m.error).slice(0, 160))}</div>` : ''}
         ${m.checkpoint_id && m.status !== 'pending' ? `<button type="button" class="drawer-link mq-undo" data-cp="${esc(m.checkpoint_id)}">Undo to pre-mission</button>` : ''}
       </div>`).join('');
     $$('.mq-del', list).forEach(b => b.addEventListener('click', async () => {
