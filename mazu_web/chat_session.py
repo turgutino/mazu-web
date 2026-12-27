@@ -9,6 +9,7 @@ from pathlib import Path
 from mazu.action_log.store import ActionLogStore, record_action
 from mazu.agent.compaction import compact_if_needed, extract_memories_on_compaction, force_compact
 from mazu.agent.context import build_system_prompt
+from mazu.agent.prompts import PLAN_MODE_NOTE
 from mazu.agent.registry_factory import build_registry
 from mazu.agent.session import finalize_session
 from mazu.chat.store import ChatStore
@@ -112,6 +113,7 @@ class ChatSession:
         resumed_messages: list[dict] | None = None,
         auto_approve: bool = False,
         max_cost: float | None = None,
+        plan_mode: bool = False,
     ) -> None:
         self.session_id = session_id or str(uuid.uuid4())
         self.root = root
@@ -121,6 +123,7 @@ class ChatSession:
         # just a constructor default -- so a user can flip it mid-conversation the
         # same way terminal `mazu chat`'s /auto command does.
         self.auto_approve = auto_approve
+        self.plan_mode = plan_mode
         self.max_cost = max_cost
         self.cost_limit_reached = False
         self._closed = False
@@ -170,6 +173,9 @@ class ChatSession:
 
     def set_auto_approve(self, enabled: bool) -> None:
         self.auto_approve = enabled
+
+    def set_plan_mode(self, enabled: bool) -> None:
+        self.plan_mode = enabled
 
     def set_max_cost(self, max_cost: float | None) -> None:
         if max_cost is not None and not self.cost_trackable:
@@ -457,10 +463,16 @@ class ChatSession:
             def _on_delta(chunk: str) -> None:
                 self.outbox.put({"type": "delta", "text": chunk})
 
+            active_system_prompt = (
+                f"{self.system_prompt}\n\n{PLAN_MODE_NOTE}" if self.plan_mode else self.system_prompt
+            )
+            active_schemas = (
+                self.registry.read_only_schemas() if self.plan_mode else self.registry.schemas()
+            )
             bal_before = self._snapshot_deepseek_balance(provider_name)
             try:
                 response = run_turn_stream(
-                    self.messages, self.system_prompt, self.registry.schemas(),
+                    self.messages, active_system_prompt, active_schemas,
                     on_delta=_on_delta, model=self.model,
                 )
             except MazuContextLengthError:
@@ -489,7 +501,7 @@ class ChatSession:
                         return
                 try:
                     response = run_turn_stream(
-                        self.messages, self.system_prompt, self.registry.schemas(),
+                        self.messages, active_system_prompt, active_schemas,
                         on_delta=_on_delta, model=self.model,
                     )
                 except MazuAPIError as e:
@@ -650,6 +662,12 @@ class ChatSession:
                     "type": "tool_result", "tool_use_id": block["id"],
                     "content": f"Unknown tool: {block['name']}", "is_error": True,
                 })
+                continue
+
+            if self.plan_mode and (tool.destructive or tool.name == "save_skill"):
+                msg = "Blocked: Plan mode is active (read-only). Switch out of Plan mode to modify files or run commands."
+                record_action(self.action_log_store, self.session_id, "chat", tool.name, block["input"], "blocked", msg)
+                tool_results.append({"type": "tool_result", "tool_use_id": block["id"], "content": msg, "is_error": True})
                 continue
 
             if tool.name == "run_shell":

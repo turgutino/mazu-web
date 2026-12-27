@@ -1350,8 +1350,16 @@ code {
   background: var(--overlay-2);
   color: var(--text-strong);
 }
-#safety-trigger.auto-on {
+#safety-trigger.auto-on, #safety-trigger.plan-on {
   color: var(--text-strong);
+}
+#safety-trigger.plan-on {
+  background: var(--accent-soft);
+  border-color: var(--accent-soft-border);
+  color: var(--accent);
+}
+#safety-trigger.plan-on .safety-icon {
+  color: var(--accent);
 }
 #safety-trigger .chev { opacity: 0.65; transition: transform 0.15s ease; }
 #safety-trigger.open .chev { transform: rotate(180deg); opacity: 1; }

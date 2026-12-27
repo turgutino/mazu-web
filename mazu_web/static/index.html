@@ -125,7 +125,8 @@
             <button type="button" id="chat-attach-btn" data-i18n-title="chat_attach_title" title="Attach image or document" aria-label="Attach image or document"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
             <div class="safety-popover-wrap">
               <input type="checkbox" id="auto-approve-toggle" style="display:none;">
-              <button type="button" id="safety-trigger" title="Approval mode and spend limit">
+              <input type="checkbox" id="plan-mode-toggle" style="display:none;">
+              <button type="button" id="safety-trigger" title="Approval mode, plan mode, and spend limit">
                 <svg class="safety-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                 <span id="safety-trigger-label">Ask first</span>
                 <span class="cost-badge" id="safety-cost-badge"></span>
@@ -133,7 +134,7 @@
               </button>
               <div id="safety-popover">
                 <div class="safety-section-label">Permissions</div>
-                <button type="button" class="safety-mode-opt active" data-approve="false">
+                <button type="button" class="safety-mode-opt active" data-mode="ask">
                   <span class="safety-mode-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
                   <div class="safety-mode-copy">
                     <div class="safety-mode-title">Ask before actions</div>
@@ -141,7 +142,15 @@
                   </div>
                   <svg class="check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                 </button>
-                <button type="button" class="safety-mode-opt" data-approve="true">
+                <button type="button" class="safety-mode-opt" data-mode="plan">
+                  <span class="safety-mode-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+                  <div class="safety-mode-copy">
+                    <div class="safety-mode-title">Plan only (read-only)</div>
+                    <div class="safety-mode-sub">Research &amp; propose plan without edits</div>
+                  </div>
+                  <svg class="check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </button>
+                <button type="button" class="safety-mode-opt" data-mode="auto">
                   <span class="safety-mode-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
                   <div class="safety-mode-copy">
                     <div class="safety-mode-title" data-i18n="chat_auto_approve">Auto-approve</div>
@@ -1731,16 +1740,23 @@ document.addEventListener('keydown', (e) => {
 
 // Left Safety / Budget popover (progressive disclosure)
 function syncSafetyUI() {
-  const autoOn = !!$('#auto-approve-toggle')?.checked;
+  const planOn = !!$('#plan-mode-toggle')?.checked;
+  const autoOn = !planOn && !!$('#auto-approve-toggle')?.checked;
+  const activeMode = planOn ? 'plan' : (autoOn ? 'auto' : 'ask');
   const trig = $('#safety-trigger');
   const lbl = $('#safety-trigger-label');
   const costBadge = $('#safety-cost-badge');
   const rawCost = ($('#chat-max-cost')?.value || '').trim();
-  if (trig) trig.classList.toggle('auto-on', autoOn);
-  if (lbl) lbl.textContent = autoOn ? t('chat_auto_approve') : 'Ask first';
+  if (trig) {
+    trig.classList.toggle('auto-on', autoOn);
+    trig.classList.toggle('plan-on', planOn);
+  }
+  if (lbl) {
+    lbl.textContent = planOn ? 'Plan mode' : (autoOn ? t('chat_auto_approve') : 'Ask first');
+  }
   if (costBadge) costBadge.textContent = rawCost ? `· $${rawCost}` : '';
   $$('.safety-mode-opt').forEach(btn => {
-    btn.classList.toggle('active', (btn.dataset.approve === 'true') === autoOn);
+    btn.classList.toggle('active', btn.dataset.mode === activeMode);
   });
   $$('.cost-preset-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.cost === rawCost);
@@ -1763,12 +1779,19 @@ document.addEventListener('click', (e) => {
 });
 $$('.safety-mode-opt').forEach(btn => btn.addEventListener('click', (e) => {
   e.stopPropagation();
-  const chk = $('#auto-approve-toggle');
-  if (!chk) return;
-  const want = btn.dataset.approve === 'true';
-  if (chk.checked !== want) {
-    chk.checked = want;
-    chk.dispatchEvent(new Event('change'));
+  const autoChk = $('#auto-approve-toggle');
+  const planChk = $('#plan-mode-toggle');
+  if (!autoChk || !planChk) return;
+  const mode = btn.dataset.mode;
+  const wantPlan = mode === 'plan';
+  const wantAuto = mode === 'auto';
+  if (planChk.checked !== wantPlan) {
+    planChk.checked = wantPlan;
+    planChk.dispatchEvent(new Event('change'));
+  }
+  if (autoChk.checked !== wantAuto) {
+    autoChk.checked = wantAuto;
+    autoChk.dispatchEvent(new Event('change'));
   }
   syncSafetyUI();
 }));
@@ -2701,6 +2724,7 @@ async function startSession(resumeId) {
   if (chatEventSource) { chatEventSource.close(); chatEventSource = null; }
   const body = resumeId ? {resume: resumeId} : {};
   body.auto_approve = $('#auto-approve-toggle').checked;
+  body.plan_mode = !!$('#plan-mode-toggle')?.checked;
   const rawMaxCost = ($('#chat-max-cost')?.value || '').trim();
   if (rawMaxCost !== '') body.max_cost = parseFloat(rawMaxCost);
   const res = await fetch('/api/chat/start', {
@@ -2719,6 +2743,8 @@ async function startSession(resumeId) {
   localStorage.setItem(CHAT_SESSION_STORAGE_KEY, sessionId);
   $('#model-badge').textContent = data.model;
   $('#auto-approve-toggle').checked = !!data.auto_approve;
+  if ($('#plan-mode-toggle')) $('#plan-mode-toggle').checked = !!data.plan_mode;
+  syncSafetyUI();
   if ($('#chat-max-cost')) $('#chat-max-cost').value = data.max_cost != null ? String(data.max_cost) : '';
   if (resumeId) {
     const [history, serverUsageNotes] = await Promise.all([
@@ -2947,6 +2973,14 @@ async function sendMessage() {
 $('#auto-approve-toggle').addEventListener('change', async (e) => {
   if (!sessionId) return; // no live session yet -- picked up by startSession() on first send
   await fetch(`/api/chat/${sessionId}/auto_approve`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({enabled: e.target.checked}),
+  });
+});
+
+$('#plan-mode-toggle')?.addEventListener('change', async (e) => {
+  if (!sessionId) return;
+  await fetch(`/api/chat/${sessionId}/plan_mode`, {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({enabled: e.target.checked}),
   });
