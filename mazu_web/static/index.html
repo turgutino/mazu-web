@@ -1676,8 +1676,8 @@ async function loadMissionQueue() {
       const liveText = (m.status === 'running' && m.live_log) ? m.live_log.trim() : '';
       const doneText = (m.status !== 'running' && (m.summary || m.error)) ? (m.summary || m.error).trim() : '';
       const logHtml = liveText
-        ? `<pre class="mq-live-log">${esc(liveText.slice(-1200))}</pre>`
-        : (doneText ? `<details class="mq-log-details"><summary>View output</summary><pre class="mq-live-log">${esc(doneText.slice(-1500))}</pre></details>` : '');
+        ? `<pre class="mq-live-log">${esc(liveText.slice(-1500))}</pre>`
+        : (doneText ? `<details class="mq-log-details"><summary>View output</summary><pre class="mq-live-log">${esc(doneText)}</pre></details><button type="button" class="drawer-link mq-open-report" data-id="${m.id}">Open full report</button>` : '');
       return `
       <div class="mq-item ${esc(m.status)}">
         <div class="mq-item-top">
@@ -1699,7 +1699,36 @@ async function loadMissionQueue() {
       const r = await fetch(`/api/checkpoints/${encodeURIComponent(b.dataset.cp)}/restore`, {method: 'POST'});
       b.textContent = r.ok ? 'Restored' : 'Failed';
     }));
+    $$('.mq-open-report', list).forEach(b => b.addEventListener('click', () => {
+      const m = items.find(x => String(x.id) === String(b.dataset.id));
+      if (!m) return;
+      openMissionReportModal(m);
+    }));
   } catch (_) {}
+}
+
+function openMissionReportModal(m) {
+  let modal = $('#mq-report-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'mq-report-modal';
+    modal.className = 'mq-modal-backdrop';
+    modal.innerHTML = `
+      <div class="mq-modal-box">
+        <div class="mq-modal-head">
+          <span class="mq-modal-title"></span>
+          <button type="button" class="btn ghost small mq-modal-close">Close</button>
+        </div>
+        <pre class="mq-modal-pre"></pre>
+      </div>`;
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal || e.target.closest('.mq-modal-close')) modal.classList.remove('open');
+    });
+    document.body.appendChild(modal);
+  }
+  modal.querySelector('.mq-modal-title').textContent = `Mission #${m.id}: ${m.goal}`;
+  modal.querySelector('.mq-modal-pre').textContent = m.summary || m.error || '(no output)';
+  modal.classList.add('open');
 }
 
 $('#mq-add-btn')?.addEventListener('click', async () => {
