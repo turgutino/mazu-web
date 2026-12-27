@@ -399,8 +399,8 @@ class ChatSession:
                 root=self.root,
             )
             if self.system_prompt.strip() != "":
-                self.outbox.put({"type": "info", "text": "loaded prior context relevant to this task"})
-                self._emit_loaded_context_summary()
+                if not self._emit_loaded_context_summary():
+                    self.outbox.put({"type": "info", "text": "loaded prior context relevant to this task"})
             if self.model is None and router_suggestions_enabled():
                 self._emit_router_suggestion(user_input)
 
@@ -486,10 +486,10 @@ class ChatSession:
         except (Exception, InvalidOperation):
             return None
 
-    def _emit_loaded_context_summary(self) -> None:
+    def _emit_loaded_context_summary(self) -> bool:
         """Emits a structured summary of active memories and skills so the Chat UI
         can show what Mazu remembered for this project rather than hiding it in
-        the system prompt.
+        the system prompt. Returns True if a structured summary was emitted.
         """
         memories: list[str] = []
         skills: list[str] = []
@@ -515,6 +515,8 @@ class ChatSession:
                 "memories": memories,
                 "skills": skills,
             })
+            return True
+        return False
 
     def _run_until_done(self, messages_before_turn: list[dict]) -> None:
         self._stop_requested.clear()
