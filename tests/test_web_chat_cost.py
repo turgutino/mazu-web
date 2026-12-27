@@ -482,3 +482,43 @@ def test_chat_emits_mission_plan_critic_review_and_delivery_package(project, mon
     assert "mission_plan" in types
     assert "critic_review" in types
     assert "delivery" in types
+
+
+def test_mission_revert_restores_files_and_persists_reverted_status(project):
+    from mazu.agent.mission_queue import MissionQueueRunner, MissionQueueStore
+
+    app = create_app(project, "anthropic:claude-sonnet-5", None)
+    client = app.test_client()
+
+    # 1. Enqueue mission via API
+    r_enq = client.post("/api/missions", json={"goal": "Modify app.py and create extra.txt"})
+    assert r_enq.status_code == 200
+    mid = r_enq.get_json()["ids"][0]
+
+    # 2. Execute mission that actually mutates tracked file + creates untracked file
+    def _mutating_exec(root, mission, model):
+        (root / "app.py").write_text("print('MODIFIED_BY_MISSION')\n", encoding="utf-8")
+        (root / "extra.txt").write_text("temp artifact\n", encoding="utf-8")
+        return True, "Modified app.py and created extra.txt"
+
+    runner = MissionQueueRunner(project, model="anthropic:claude-sonnet-5", executor=_mutating_exec)
+    runner.start()
+    runner.join(timeout=15)
+
+    assert (project / "app.py").read_text(encoding="utf-8") == "print('MODIFIED_BY_MISSION')\n"
+    assert (project / "extra.txt").exists()
+
+    # 3. Revert via POST /api/missions/<id>/revert
+    r_rev = client.post(f"/api/missions/{mid}/revert")
+    assert r_rev.status_code == 200
+    assert r_rev.get_json()["status"] == "reverted"
+
+    # 4. Verify 100% file rollback AND persistent REVERTED status in SQLite
+    assert (project / "app.py").read_text(encoding="utf-8") == "print('hello')\n"
+    assert not (project / "extra.txt").exists()
+
+    r_list = client.get("/api/missions")
+    assert r_list.status_code == 200
+    items = r_list.get_json()["items"]
+    assert len(items) == 1
+    assert items[0]["status"] == "reverted"
