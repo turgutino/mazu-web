@@ -2721,6 +2721,9 @@ details.clean-disclosure .disclosure-body { padding: 16px 18px; }
 .mq-log-details > summary {
   margin-top: 4px; font-size: 11px; color: var(--muted); cursor: pointer;
 }
+.mq-card-links { display: flex; align-items: center; gap: 12px; margin-top: 5px; flex-wrap: wrap; }
+.mq-item.reverted { opacity: 0.72; }
+.mq-item.reverted .mq-item-badge { color: var(--muted); }
 .mq-modal-backdrop {
   position: fixed; inset: 0; z-index: 9999; background: rgba(0, 0, 0, 0.65);
   display: none; align-items: center; justify-content: center; padding: 24px;

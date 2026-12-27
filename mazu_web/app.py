@@ -840,6 +840,25 @@ def create_app(
             return jsonify({"error": "cannot delete running or missing mission"}), 400
         return jsonify({"ok": True})
 
+    @app.post("/api/missions/<int:mission_id>/revert")
+    def revert_mission_item(mission_id: int):
+        from mazu.agent.mission_queue import MissionQueueStore
+
+        store = MissionQueueStore(project["root"] / ".mazu" / "mission_queue.db")
+        try:
+            items = store.list_missions(limit=200)
+            target = next((m for m in items if m["id"] == mission_id), None)
+            if target is None or not target.get("checkpoint_id"):
+                return jsonify({"error": "mission or checkpoint not found"}), 404
+            cm = CheckpointManager(project["root"])
+            cm.restore(target["checkpoint_id"])
+            store.mark_reverted(mission_id)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        finally:
+            store.close()
+        return jsonify({"ok": True, "status": "reverted"})
+
     @app.post("/api/chat/<session_id>/max_cost")
     def chat_set_max_cost(session_id: str):
         session = chat_sessions.get(session_id)

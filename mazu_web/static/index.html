@@ -1677,7 +1677,12 @@ async function loadMissionQueue() {
       const doneText = (m.status !== 'running' && (m.summary || m.error)) ? (m.summary || m.error).trim() : '';
       const logHtml = liveText
         ? `<pre class="mq-live-log">${esc(liveText.slice(-1500))}</pre>`
-        : (doneText ? `<details class="mq-log-details"><summary>View output</summary><pre class="mq-live-log">${esc(doneText)}</pre></details><button type="button" class="drawer-link mq-open-report" data-id="${m.id}">Open full report</button>` : '');
+        : (doneText ? `<details class="mq-log-details"><summary>View output</summary><pre class="mq-live-log">${esc(doneText)}</pre></details>` : '');
+      const links = [];
+      if (doneText) links.push(`<button type="button" class="drawer-link mq-open-report" data-id="${m.id}">Open full report</button>`);
+      if (m.checkpoint_id && m.status !== 'pending' && m.status !== 'reverted') {
+        links.push(`<button type="button" class="drawer-link mq-undo" data-id="${m.id}" data-cp="${esc(m.checkpoint_id)}">Undo to pre-mission</button>`);
+      }
       return `
       <div class="mq-item ${esc(m.status)}">
         <div class="mq-item-top">
@@ -1686,7 +1691,7 @@ async function loadMissionQueue() {
           ${m.status !== 'running' ? `<button type="button" class="mq-del" data-id="${m.id}" title="Remove">×</button>` : ''}
         </div>
         ${logHtml}
-        ${m.checkpoint_id && m.status !== 'pending' ? `<button type="button" class="drawer-link mq-undo" data-cp="${esc(m.checkpoint_id)}">Undo to pre-mission</button>` : ''}
+        ${links.length ? `<div class="mq-card-links">${links.join('')}</div>` : ''}
       </div>`;
     }).join('');
     $$('.mq-del', list).forEach(b => b.addEventListener('click', async () => {
@@ -1696,8 +1701,14 @@ async function loadMissionQueue() {
     $$('.mq-undo', list).forEach(b => b.addEventListener('click', async () => {
       b.disabled = true;
       b.textContent = 'Restoring...';
-      const r = await fetch(`/api/checkpoints/${encodeURIComponent(b.dataset.cp)}/rollback`, {method: 'POST'});
-      b.textContent = r.ok ? 'Restored' : 'Failed';
+      const r = await fetch(`/api/missions/${encodeURIComponent(b.dataset.id)}/revert`, {method: 'POST'});
+      if (r.ok) {
+        loadMissionQueue();
+        loadContextDrawer();
+      } else {
+        b.textContent = 'Failed';
+        b.disabled = false;
+      }
     }));
     $$('.mq-open-report', list).forEach(b => b.addEventListener('click', () => {
       const m = items.find(x => String(x.id) === String(b.dataset.id));
