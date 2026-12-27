@@ -739,6 +739,17 @@ def create_app(
         session.stop_turn()
         return jsonify({"ok": True})
 
+    @app.get("/api/screenshots/<path:filename>")
+    def serve_screenshot(filename: str):
+        safe_name = Path(filename).name
+        if safe_name != filename or not safe_name.endswith(".png"):
+            return jsonify({"error": "invalid screenshot filename"}), 400
+        shots_dir = project["root"] / ".mazu" / "screenshots"
+        target = shots_dir / safe_name
+        if not target.is_file():
+            return jsonify({"error": "screenshot not found"}), 404
+        return send_from_directory(shots_dir, safe_name, mimetype="image/png")
+
     @app.post("/api/chat/<session_id>/max_cost")
     def chat_set_max_cost(session_id: str):
         session = chat_sessions.get(session_id)

@@ -25,6 +25,7 @@ from mazu.runs.router import suggest_model
 from mazu.runs.store import RunStore
 from mazu.skills.manager import SkillManager
 from mazu.tools.base import ToolLoopGuard
+from mazu.tools.mission_tools import collect_delivery_summary, load_mission_state
 from mazu.tools.shell import denylist_reason, is_allowed_by_shell_allowlist
 from mazu.usage.store import UsageStore
 
@@ -144,6 +145,14 @@ def _summarize_tool_call(name: str, inp: dict) -> str:
     if name == "fetch_url":
         u = str(inp.get("url", "")).strip()
         return f"Fetching {u[:65]}{'...' if len(u) > 65 else ''}"
+    if name == "update_mission_plan":
+        return f"Updating mission plan: {str(inp.get('goal', ''))[:55]}"
+    if name == "review_changes":
+        return "Running independent Critic review"
+    if name == "browser_inspect":
+        u = str(inp.get("url", "")).strip()
+        vp = inp.get("viewport") or "desktop"
+        return f"Inspecting browser ({vp}): {u[:55]}"
     return name
 
 
@@ -527,7 +536,14 @@ class ChatSession:
         self._stop_requested.clear()
         provider_name, model_name = _split_model(self.resolved_model)
         loop_guard = ToolLoopGuard()
-        undo_state: dict = {"checkpoint_id": None, "edited": False}
+        undo_state: dict = {
+            "checkpoint_id": None,
+            "edited": False,
+            "ever_edited": False,
+            "verify_status": None,
+            "critic_verdict": None,
+            "screenshots": [],
+        }
         verify_attempts = 0
         max_verify_retries = 2
         while True:
@@ -760,6 +776,7 @@ class ChatSession:
                             "summary": f"Auto-verifying: {cmd}",
                         })
                         passed, verify_out = _run_verify_command(cmd, self.root)
+                        undo_state["verify_status"] = "passed" if passed else "failed"
                         self.outbox.put({
                             "type": "tool_end",
                             "id": verify_id,
@@ -779,9 +796,34 @@ class ChatSession:
                                 self.session_id, "user", heal_msg, model=self.resolved_model
                             )
                             continue
+                delivery = None
+                if (
+                    undo_state.get("ever_edited")
+                    or undo_state.get("checkpoint_id")
+                    or undo_state.get("critic_verdict")
+                    or undo_state.get("screenshots")
+                ):
+                    git_diff_summary = collect_delivery_summary(self.root)
+                    if (
+                        git_diff_summary
+                        or undo_state.get("critic_verdict")
+                        or undo_state.get("screenshots")
+                    ):
+                        delivery = {
+                            "files": (git_diff_summary or {}).get("files", []),
+                            "file_count": (git_diff_summary or {}).get("file_count", 0),
+                            "added": (git_diff_summary or {}).get("added", 0),
+                            "removed": (git_diff_summary or {}).get("removed", 0),
+                            "diff_preview": (git_diff_summary or {}).get("diff_preview", ""),
+                            "verify_status": undo_state.get("verify_status"),
+                            "critic_verdict": undo_state.get("critic_verdict"),
+                            "screenshots": list(undo_state.get("screenshots") or []),
+                            "undo_checkpoint_id": undo_state.get("checkpoint_id"),
+                        }
                 self.outbox.put({
                     "type": "turn_done",
                     "undo_checkpoint_id": undo_state["checkpoint_id"],
+                    "delivery": delivery,
                 })
                 return
 
@@ -926,6 +968,39 @@ class ChatSession:
             if not result.is_error:
                 if undo_state is not None and tool.name in ("write_file", "edit_file"):
                     undo_state["edited"] = True
+                    undo_state["ever_edited"] = True
+                if undo_state is not None and tool.name == "verify_project":
+                    undo_state["verify_status"] = "passed" if "PASSED" in safe_output else "failed"
+                if tool.name == "update_mission_plan":
+                    ms = load_mission_state(self.root)
+                    if ms:
+                        self.outbox.put({
+                            "type": "mission_plan",
+                            "goal": ms.get("goal", ""),
+                            "steps": ms.get("steps", []),
+                        })
+                elif tool.name == "review_changes":
+                    verdict = "NEEDS_FIX" if "VERDICT: NEEDS_FIX" in safe_output else "PASS"
+                    if undo_state is not None:
+                        undo_state["critic_verdict"] = verdict
+                    self.outbox.put({
+                        "type": "critic_review",
+                        "verdict": verdict,
+                        "text": safe_output[:1800],
+                    })
+                elif tool.name == "browser_inspect":
+                    for ln in safe_output.splitlines():
+                        if ln.startswith("SCREENSHOT:"):
+                            fname = ln.split(":", 1)[1].strip()
+                            if fname:
+                                if undo_state is not None:
+                                    undo_state["screenshots"].append(fname)
+                                self.outbox.put({
+                                    "type": "browser_screenshot",
+                                    "filename": fname,
+                                    "url": str(block["input"].get("url") or ""),
+                                })
+                            break
                 if tool.name == "remember":
                     label = str(block["input"].get("title") or block["input"].get("content") or "memory").strip()[:80]
                     self.outbox.put({"type": "learned", "kind": "memory", "label": label})

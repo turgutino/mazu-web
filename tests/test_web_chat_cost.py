@@ -397,3 +397,78 @@ def test_chat_auto_verify_self_heals_and_emits_learned_memory(project, monkeypat
 
     assert (project / "val.py").read_text(encoding="utf-8") == "X = 2\n"
     assert turn_done_evt["undo_checkpoint_id"]
+
+
+def test_chat_emits_mission_plan_critic_review_and_delivery_package(project, monkeypatch):
+    from mazu.tools import mission_tools
+
+    monkeypatch.setattr(chat_session_module, "finalize_session", lambda *a, **k: None)
+    monkeypatch.setattr(
+        mission_tools,
+        "run_turn",
+        lambda messages, system, tools, model=None: AgentResponse(
+            stop_reason="end_turn",
+            content=[{"type": "text", "text": "VERDICT: PASS\n- All good."}],
+            usage={"input_tokens": 60, "output_tokens": 15},
+        ),
+    )
+
+    turns = iter([
+        AgentResponse(
+            stop_reason="tool_use",
+            content=[
+                {
+                    "type": "tool_use",
+                    "id": "call_plan",
+                    "name": "update_mission_plan",
+                    "input": {
+                        "goal": "Add greeting",
+                        "steps": [{"title": "Edit app.py", "status": "done"}],
+                    },
+                },
+                {
+                    "type": "tool_use",
+                    "id": "call_edit",
+                    "name": "write_file",
+                    "input": {"path": "app.py", "content": "print('hi')\n"},
+                },
+                {
+                    "type": "tool_use",
+                    "id": "call_critic",
+                    "name": "review_changes",
+                    "input": {"goal": "Add greeting"},
+                },
+            ],
+            usage={"prompt_tokens": 120, "completion_tokens": 40},
+        ),
+        AgentResponse(
+            stop_reason="end_turn",
+            content=[{"type": "text", "text": "Done and verified."}],
+            usage={"prompt_tokens": 180, "completion_tokens": 20},
+        ),
+    ])
+    monkeypatch.setattr(
+        chat_session_module,
+        "run_turn_stream",
+        lambda messages, system, tools, on_delta, model=None: next(turns),
+    )
+
+    session = chat_session_module.ChatSession(
+        root=project,
+        model="anthropic:claude-sonnet-5",
+        shell_allowlist=None,
+        auto_approve=True,
+    )
+    try:
+        session.send("update greeting")
+        turn_done_evt, seen = _wait_for(session.outbox, "turn_done")
+        session.close()
+        _wait_for(session.outbox, "closed")
+    finally:
+        session.join(timeout=10)
+
+    assert any(e["type"] == "mission_plan" and e["goal"] == "Add greeting" for e in seen)
+    assert any(e["type"] == "critic_review" and e["verdict"] == "PASS" for e in seen)
+    assert turn_done_evt["delivery"] is not None
+    assert turn_done_evt["delivery"]["critic_verdict"] == "PASS"
+    assert turn_done_evt["delivery"]["file_count"] >= 1
