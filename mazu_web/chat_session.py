@@ -119,11 +119,11 @@ def _summarize_tool_call(name: str, inp: dict) -> str:
         cmd = (inp.get("command") or "").strip()
         return f"Verifying tests{f' (`{cmd[:45]}`)' if cmd else ''}"
     if name == "research_codebase":
+        tasks = inp.get("tasks")
+        if isinstance(tasks, list) and tasks:
+            return f"Parallel research ({len(tasks)} sub-agents)"
         q = str(inp.get("question", "")).strip()
         return f"Researching: {q[:60]}{'...' if len(q) > 60 else ''}"
-    if name == "parallel_research":
-        tasks = inp.get("tasks") or []
-        return f"Parallel research ({len(tasks)} sub-agents)"
     if name == "ask_council":
         return "Consulting multi-model Council"
     if name == "explore_approaches":
