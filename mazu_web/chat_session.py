@@ -121,6 +121,9 @@ def _summarize_tool_call(name: str, inp: dict) -> str:
     if name == "research_codebase":
         q = str(inp.get("question", "")).strip()
         return f"Researching: {q[:60]}{'...' if len(q) > 60 else ''}"
+    if name == "parallel_research":
+        tasks = inp.get("tasks") or []
+        return f"Parallel research ({len(tasks)} sub-agents)"
     if name == "ask_council":
         return "Consulting multi-model Council"
     if name == "explore_approaches":
