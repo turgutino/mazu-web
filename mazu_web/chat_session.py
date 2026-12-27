@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 
 from mazu.action_log.store import ActionLogStore, record_action
+from mazu.agent.autonomous import _run_verify_command
 from mazu.agent.compaction import compact_if_needed, extract_memories_on_compaction, force_compact
 from mazu.agent.context import build_system_prompt
 from mazu.agent.prompts import PLAN_MODE_NOTE
@@ -19,6 +20,7 @@ from mazu.llm.client import _split_model, default_model, extract_cost_tokens, ru
 from mazu.llm.errors import MazuAPIError, MazuContextLengthError
 from mazu.llm.pricing import estimate_cost
 from mazu.memory.store import MemoryStore
+from mazu.runs.detect_test_command import detect_test_command
 from mazu.runs.router import suggest_model
 from mazu.runs.store import RunStore
 from mazu.skills.manager import SkillManager
@@ -161,6 +163,7 @@ class ChatSession:
         auto_approve: bool = False,
         max_cost: float | None = None,
         plan_mode: bool = False,
+        auto_verify: bool = False,
     ) -> None:
         self.session_id = session_id or str(uuid.uuid4())
         self.root = root
@@ -171,6 +174,7 @@ class ChatSession:
         # same way terminal `mazu chat`'s /auto command does.
         self.auto_approve = auto_approve
         self.plan_mode = plan_mode
+        self.auto_verify = auto_verify
         self.max_cost = max_cost
         self.cost_limit_reached = False
         self._closed = False
@@ -223,6 +227,9 @@ class ChatSession:
 
     def set_plan_mode(self, enabled: bool) -> None:
         self.plan_mode = enabled
+
+    def set_auto_verify(self, enabled: bool) -> None:
+        self.auto_verify = enabled
 
     def set_max_cost(self, max_cost: float | None) -> None:
         if max_cost is not None and not self.cost_trackable:
@@ -378,6 +385,7 @@ class ChatSession:
             )
             if self.system_prompt.strip() != "":
                 self.outbox.put({"type": "info", "text": "loaded prior context relevant to this task"})
+                self._emit_loaded_context_summary()
             if self.model is None and router_suggestions_enabled():
                 self._emit_router_suggestion(user_input)
 
@@ -463,10 +471,42 @@ class ChatSession:
         except (Exception, InvalidOperation):
             return None
 
+    def _emit_loaded_context_summary(self) -> None:
+        """Emits a structured summary of active memories and skills so the Chat UI
+        can show what Mazu remembered for this project rather than hiding it in
+        the system prompt.
+        """
+        memories: list[str] = []
+        skills: list[str] = []
+        try:
+            if self.memory_store is not None:
+                for m in self.memory_store.list_memories(limit=6):
+                    title = (m.get("title") or m.get("content") or "").strip()
+                    if title:
+                        memories.append(title[:80])
+        except Exception:
+            pass
+        try:
+            if self.skill_manager is not None:
+                for s in self.skill_manager.list_skills():
+                    name = (s.get("name") if isinstance(s, dict) else getattr(s, "name", "") or "").strip()
+                    if name:
+                        skills.append(name)
+        except Exception:
+            pass
+        if memories or skills:
+            self.outbox.put({
+                "type": "context_loaded",
+                "memories": memories,
+                "skills": skills,
+            })
+
     def _run_until_done(self, messages_before_turn: list[dict]) -> None:
         provider_name, model_name = _split_model(self.resolved_model)
         loop_guard = ToolLoopGuard()
-        undo_state: dict[str, str | None] = {"checkpoint_id": None}
+        undo_state: dict = {"checkpoint_id": None, "edited": False}
+        verify_attempts = 0
+        max_verify_retries = 2
         while True:
             if self.max_cost is not None:
                 self.total_cost = self.usage_store.summary(session_id=self.session_id)["total_cost"]
@@ -671,6 +711,43 @@ class ChatSession:
                 return
 
             if response.stop_reason != "tool_use":
+                if (
+                    self.auto_verify
+                    and not self.plan_mode
+                    and undo_state.get("edited")
+                    and verify_attempts < max_verify_retries
+                ):
+                    cmd = detect_test_command(self.root)
+                    if cmd:
+                        verify_attempts += 1
+                        undo_state["edited"] = False
+                        verify_id = f"auto_verify_{verify_attempts}"
+                        self.outbox.put({
+                            "type": "tool_start",
+                            "id": verify_id,
+                            "name": "auto_verify",
+                            "summary": f"Auto-verifying: {cmd}",
+                        })
+                        passed, verify_out = _run_verify_command(cmd, self.root)
+                        self.outbox.put({
+                            "type": "tool_end",
+                            "id": verify_id,
+                            "name": "auto_verify",
+                            "ok": passed,
+                            "preview": (verify_out or "")[:600],
+                        })
+                        if not passed:
+                            tail = (verify_out or "").strip()[-3000:]
+                            heal_msg = (
+                                f"[auto-verify failed (attempt {verify_attempts}/{max_verify_retries})] "
+                                f"Command `{cmd}` failed:\n{tail}\n\n"
+                                "Fix the failing test(s) and summarize the fix."
+                            )
+                            self.messages.append({"role": "user", "content": heal_msg})
+                            self.chat_store.append_message(
+                                self.session_id, "user", heal_msg, model=self.resolved_model
+                            )
+                            continue
                 self.outbox.put({
                     "type": "turn_done",
                     "undo_checkpoint_id": undo_state["checkpoint_id"],
@@ -807,6 +884,15 @@ class ChatSession:
                 "ok": not result.is_error,
                 "preview": safe_output[:600],
             })
+            if not result.is_error:
+                if undo_state is not None and tool.name in ("write_file", "edit_file"):
+                    undo_state["edited"] = True
+                if tool.name == "remember":
+                    label = str(block["input"].get("title") or block["input"].get("content") or "memory").strip()[:80]
+                    self.outbox.put({"type": "learned", "kind": "memory", "label": label})
+                elif tool.name == "save_skill":
+                    label = str(block["input"].get("name") or "skill").strip()[:80]
+                    self.outbox.put({"type": "learned", "kind": "skill", "label": label})
             record_action(
                 self.action_log_store, self.session_id, "chat", tool.name, block["input"],
                 "error" if result.is_error else "ok", safe_output,

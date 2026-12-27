@@ -302,3 +302,98 @@ def test_chat_emits_reasoning_tool_timeline_and_undo_checkpoint(project, monkeyp
 
     assert turn_done_evt["undo_checkpoint_id"]
     assert (project / "hello.txt").read_text(encoding="utf-8") == "hi\n"
+
+
+def test_chat_auto_verify_self_heals_and_emits_learned_memory(project, monkeypatch):
+    monkeypatch.setattr(chat_session_module, "finalize_session", lambda *a, **k: None)
+    monkeypatch.setattr(chat_session_module, "detect_test_command", lambda root: "pytest -q")
+
+    verify_results = iter([
+        (False, "FAILED tests/test_app.py::test_val - AssertionError: 1 != 2"),
+        (True, "1 passed in 0.05s"),
+    ])
+    monkeypatch.setattr(
+        chat_session_module,
+        "_run_verify_command",
+        lambda cmd, root: next(verify_results),
+    )
+
+    turns = iter([
+        # Turn 1: writes buggy file + remembers a project rule
+        AgentResponse(
+            stop_reason="tool_use",
+            content=[
+                {
+                    "type": "tool_use",
+                    "id": "call_w1",
+                    "name": "write_file",
+                    "input": {"path": "val.py", "content": "X = 1\n"},
+                },
+                {
+                    "type": "tool_use",
+                    "id": "call_mem1",
+                    "name": "remember",
+                    "input": {"category": "fact", "title": "X must be 2", "body": "X must equal 2"},
+                },
+            ],
+            usage={"prompt_tokens": 100, "completion_tokens": 30},
+        ),
+        # Turn 2: model thinks it's done -> auto-verify runs and fails!
+        AgentResponse(
+            stop_reason="end_turn",
+            content=[{"type": "text", "text": "Wrote val.py."}],
+            usage={"prompt_tokens": 130, "completion_tokens": 15},
+        ),
+        # Turn 3: model receives auto-verify failure and fixes val.py
+        AgentResponse(
+            stop_reason="tool_use",
+            content=[
+                {
+                    "type": "tool_use",
+                    "id": "call_w2",
+                    "name": "write_file",
+                    "input": {"path": "val.py", "content": "X = 2\n"},
+                },
+            ],
+            usage={"prompt_tokens": 180, "completion_tokens": 25},
+        ),
+        # Turn 4: model finishes -> auto-verify runs and passes!
+        AgentResponse(
+            stop_reason="end_turn",
+            content=[{"type": "text", "text": "Fixed X = 2 and tests pass."}],
+            usage={"prompt_tokens": 200, "completion_tokens": 15},
+        ),
+    ])
+    monkeypatch.setattr(
+        chat_session_module,
+        "run_turn_stream",
+        lambda messages, system, tools, on_delta, model=None: next(turns),
+    )
+
+    session = chat_session_module.ChatSession(
+        root=project,
+        model="anthropic:claude-sonnet-5",
+        shell_allowlist=None,
+        auto_approve=True,
+        auto_verify=True,
+    )
+    try:
+        session.send("set X to 2")
+        turn_done_evt, seen = _wait_for(session.outbox, "turn_done")
+        session.close()
+        _wait_for(session.outbox, "closed")
+    finally:
+        session.join(timeout=10)
+
+    verify_ends = [e for e in seen if e["type"] == "tool_end" and e["name"] == "auto_verify"]
+    assert len(verify_ends) == 2
+    assert verify_ends[0]["ok"] is False
+    assert verify_ends[1]["ok"] is True
+
+    learned_evts = [e for e in seen if e["type"] == "learned"]
+    assert len(learned_evts) == 1
+    assert learned_evts[0]["kind"] == "memory"
+    assert "X must be 2" in learned_evts[0]["label"]
+
+    assert (project / "val.py").read_text(encoding="utf-8") == "X = 2\n"
+    assert turn_done_evt["undo_checkpoint_id"]

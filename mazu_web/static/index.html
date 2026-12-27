@@ -114,6 +114,7 @@
             <div class="safety-popover-wrap">
               <input type="checkbox" id="auto-approve-toggle" style="display:none;">
               <input type="checkbox" id="plan-mode-toggle" style="display:none;">
+              <input type="checkbox" id="auto-verify-toggle" style="display:none;">
               <button type="button" id="safety-trigger" title="Approval mode, plan mode, and spend limit">
                 <svg class="safety-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                 <span id="safety-trigger-label">Ask first</span>
@@ -143,6 +144,15 @@
                   <div class="safety-mode-copy">
                     <div class="safety-mode-title" data-i18n="chat_auto_approve">Auto-approve</div>
                     <div class="safety-mode-sub">Run tools without confirmation</div>
+                  </div>
+                  <svg class="check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </button>
+                <div class="safety-divider"></div>
+                <button type="button" class="safety-toggle-opt" id="auto-verify-btn">
+                  <span class="safety-mode-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+                  <div class="safety-mode-copy">
+                    <div class="safety-mode-title">Auto-verify edits</div>
+                    <div class="safety-mode-sub">Run tests after edits &amp; self-heal failures</div>
                   </div>
                   <svg class="check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                 </button>
@@ -1730,6 +1740,7 @@ document.addEventListener('keydown', (e) => {
 function syncSafetyUI() {
   const planOn = !!$('#plan-mode-toggle')?.checked;
   const autoOn = !planOn && !!$('#auto-approve-toggle')?.checked;
+  const verifyOn = !planOn && !!$('#auto-verify-toggle')?.checked;
   const activeMode = planOn ? 'plan' : (autoOn ? 'auto' : 'ask');
   const trig = $('#safety-trigger');
   const lbl = $('#safety-trigger-label');
@@ -1740,12 +1751,14 @@ function syncSafetyUI() {
     trig.classList.toggle('plan-on', planOn);
   }
   if (lbl) {
-    lbl.textContent = planOn ? 'Plan mode' : (autoOn ? t('chat_auto_approve') : 'Ask first');
+    const base = planOn ? 'Plan mode' : (autoOn ? t('chat_auto_approve') : 'Ask first');
+    lbl.textContent = verifyOn ? `${base} · Verify` : base;
   }
   if (costBadge) costBadge.textContent = rawCost ? `· $${rawCost}` : '';
   $$('.safety-mode-opt').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.mode === activeMode);
   });
+  $('#auto-verify-btn')?.classList.toggle('active', verifyOn);
   $$('.cost-preset-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.cost === rawCost);
   });
@@ -1783,6 +1796,21 @@ $$('.safety-mode-opt').forEach(btn => btn.addEventListener('click', (e) => {
   }
   syncSafetyUI();
 }));
+$('#auto-verify-btn')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const chk = $('#auto-verify-toggle');
+  if (!chk) return;
+  chk.checked = !chk.checked;
+  try { localStorage.setItem('mazu_auto_verify', chk.checked ? '1' : '0'); } catch (_) {}
+  chk.dispatchEvent(new Event('change'));
+  syncSafetyUI();
+});
+try {
+  if (localStorage.getItem('mazu_auto_verify') === '1' && $('#auto-verify-toggle')) {
+    $('#auto-verify-toggle').checked = true;
+    syncSafetyUI();
+  }
+} catch (_) {}
 $$('.cost-preset-btn').forEach(btn => btn.addEventListener('click', (e) => {
   e.stopPropagation();
   const inp = $('#chat-max-cost');
@@ -2859,6 +2887,7 @@ async function startSession(resumeId) {
   const body = resumeId ? {resume: resumeId} : {};
   body.auto_approve = $('#auto-approve-toggle').checked;
   body.plan_mode = !!$('#plan-mode-toggle')?.checked;
+  body.auto_verify = !!$('#auto-verify-toggle')?.checked;
   const rawMaxCost = ($('#chat-max-cost')?.value || '').trim();
   if (rawMaxCost !== '') body.max_cost = parseFloat(rawMaxCost);
   const res = await fetch('/api/chat/start', {
@@ -2878,6 +2907,9 @@ async function startSession(resumeId) {
   $('#model-badge').textContent = data.model;
   $('#auto-approve-toggle').checked = !!data.auto_approve;
   if ($('#plan-mode-toggle')) $('#plan-mode-toggle').checked = !!data.plan_mode;
+  if ($('#auto-verify-toggle') && typeof data.auto_verify === 'boolean') {
+    $('#auto-verify-toggle').checked = data.auto_verify;
+  }
   syncSafetyUI();
   if ($('#chat-max-cost')) $('#chat-max-cost').value = data.max_cost != null ? String(data.max_cost) : '';
   if (resumeId) {
@@ -2932,6 +2964,10 @@ async function startSession(resumeId) {
     } else if (event.type === 'context_compacted') {
       currentAssistantEl = null;
       appendMsg('system', `[context] ${event.text} ${event.detail}`);
+    } else if (event.type === 'context_loaded') {
+      appendContextLoadedCard(event.memories || [], event.skills || []);
+    } else if (event.type === 'learned') {
+      appendLearnedBadge(event.kind, event.label);
     } else if (event.type === 'reasoning') {
       appendReasoningBlock(event.text);
     } else if (event.type === 'tool_start') {
@@ -3127,6 +3163,70 @@ $('#plan-mode-toggle')?.addEventListener('change', async (e) => {
     body: JSON.stringify({enabled: e.target.checked}),
   });
 });
+
+$('#auto-verify-toggle')?.addEventListener('change', async (e) => {
+  if (!sessionId) return;
+  await fetch(`/api/chat/${sessionId}/auto_verify`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({enabled: e.target.checked}),
+  });
+});
+
+function appendContextLoadedCard(memories, skills) {
+  const parts = [];
+  if (memories.length) parts.push(`${memories.length} ${memories.length === 1 ? 'memory' : 'memories'}`);
+  if (skills.length) parts.push(`${skills.length} ${skills.length === 1 ? 'skill' : 'skills'}`);
+  if (!parts.length) return;
+  const det = document.createElement('details');
+  det.className = 'context-loaded-card';
+  const sum = document.createElement('summary');
+  sum.textContent = `Loaded ${parts.join(' · ')} for this project`;
+  det.appendChild(sum);
+  const body = document.createElement('div');
+  body.className = 'context-loaded-body';
+  if (memories.length) {
+    const h = document.createElement('div');
+    h.className = 'context-loaded-head';
+    h.textContent = 'Memories';
+    body.appendChild(h);
+    memories.forEach(m => {
+      const row = document.createElement('div');
+      row.className = 'context-loaded-item';
+      row.textContent = `• ${m}`;
+      body.appendChild(row);
+    });
+  }
+  if (skills.length) {
+    const h = document.createElement('div');
+    h.className = 'context-loaded-head';
+    h.textContent = 'Skills';
+    body.appendChild(h);
+    skills.forEach(s => {
+      const row = document.createElement('div');
+      row.className = 'context-loaded-item';
+      row.textContent = `• ${s}`;
+      body.appendChild(row);
+    });
+  }
+  det.appendChild(body);
+  $('#chat-log').appendChild(det);
+  $('#chat-log').scrollTop = $('#chat-log').scrollHeight;
+}
+
+function appendLearnedBadge(kind, label) {
+  const pill = document.createElement('div');
+  pill.className = 'learned-pill';
+  const tag = document.createElement('span');
+  tag.className = 'learned-tag';
+  tag.textContent = kind === 'skill' ? 'Learned skill' : 'Remembered';
+  const txt = document.createElement('span');
+  txt.className = 'learned-label';
+  txt.textContent = label || '';
+  pill.appendChild(tag);
+  pill.appendChild(txt);
+  $('#chat-log').appendChild(pill);
+  $('#chat-log').scrollTop = $('#chat-log').scrollHeight;
+}
 
 $('#chat-max-cost')?.addEventListener('change', async (e) => {
   if (!sessionId) return;

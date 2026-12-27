@@ -2408,3 +2408,90 @@ details.clean-disclosure[open] > summary::after { transform: rotate(90deg); }
 details.clean-disclosure .disclosure-body { padding: 16px 18px; }
 
 #task-log { flex: 1; }
+
+/* ---- Auto-verify toggle inside Safety popover ---- */
+.safety-toggle-opt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.safety-toggle-opt:hover { background: var(--overlay-2); }
+.safety-toggle-opt .check { opacity: 0; color: var(--accent); margin-left: auto; flex-shrink: 0; }
+.safety-toggle-opt.active { background: var(--overlay-2); border-color: var(--border-strong); }
+.safety-toggle-opt.active .check { opacity: 1; }
+
+/* ---- Live Context Loaded & Learned Memory/Skill pills ---- */
+.context-loaded-card {
+  margin: 4px 0 8px;
+  max-width: 720px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+}
+.context-loaded-card > summary {
+  list-style: none;
+  padding: 7px 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+.context-loaded-card > summary::-webkit-details-marker { display: none; }
+.context-loaded-card > summary:hover { color: var(--text-strong); background: var(--overlay-1); }
+.context-loaded-card > summary::after { content: '›'; font-size: 14px; color: var(--dim); transition: transform 0.14s ease; }
+.context-loaded-card[open] > summary::after { transform: rotate(90deg); }
+.context-loaded-body {
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.context-loaded-head {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+  margin-top: 4px;
+}
+.context-loaded-item { font-size: 12px; color: var(--text); }
+
+.learned-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  font-size: 12px;
+  max-width: 720px;
+}
+.learned-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+}
+.learned-label {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
