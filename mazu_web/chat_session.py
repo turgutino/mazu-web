@@ -13,6 +13,7 @@ from mazu.agent.prompts import PLAN_MODE_NOTE
 from mazu.agent.registry_factory import build_registry
 from mazu.agent.session import finalize_session
 from mazu.chat.store import ChatStore
+from mazu.checkpoint.manager import CheckpointManager
 from mazu.config import load_config, router_suggestions_enabled
 from mazu.llm.client import _split_model, default_model, extract_cost_tokens, run_turn_stream, summarize_usage
 from mazu.llm.errors import MazuAPIError, MazuContextLengthError
@@ -85,6 +86,52 @@ def load_chat_usage_notes(db_path: Path, session_id: str) -> dict[str, dict]:
             conn.close()
     except Exception:
         return {}
+
+
+def _summarize_tool_call(name: str, inp: dict) -> str:
+    if not isinstance(inp, dict):
+        return name
+    if name == "read_file":
+        p = inp.get("path", "")
+        s, e = inp.get("start_line"), inp.get("end_line")
+        rng = f" ({s}-{e})" if s and e else (f" (from {s})" if s else "")
+        return f"Reading {p}{rng}"
+    if name == "search_files":
+        q = inp.get("query", "")
+        p = inp.get("path")
+        return f'Searching "{q}"' + (f" in {p}" if p and p != "." else "")
+    if name == "glob_files":
+        return f"Finding files `{inp.get('pattern', '')}`"
+    if name == "list_dir":
+        return f"Listing {inp.get('path') or '.'}"
+    if name == "edit_file":
+        return f"Editing {inp.get('path', '')}"
+    if name == "write_file":
+        return f"Writing {inp.get('path', '')}"
+    if name == "run_shell":
+        cmd = str(inp.get("command", "")).strip()
+        return f"Running `{cmd[:60]}{'...' if len(cmd) > 60 else ''}`"
+    if name == "verify_project":
+        cmd = (inp.get("command") or "").strip()
+        return f"Verifying tests{f' (`{cmd[:45]}`)' if cmd else ''}"
+    if name == "research_codebase":
+        q = str(inp.get("question", "")).strip()
+        return f"Researching: {q[:60]}{'...' if len(q) > 60 else ''}"
+    if name == "ask_council":
+        return "Consulting multi-model Council"
+    if name == "explore_approaches":
+        return "Exploring parallel approaches"
+    if name == "create_checkpoint":
+        return f"Creating checkpoint: {inp.get('summary') or 'snapshot'}"
+    if name == "rollback_checkpoint":
+        return f"Rolling back to {inp.get('checkpoint_id', '')}"
+    if name == "run_curator":
+        return "Running Curator maintenance"
+    if name == "remember":
+        return f"Remembering: {inp.get('title', '')}"
+    if name == "recall":
+        return f"Recalling: {inp.get('query', '')}"
+    return name
 
 
 class ChatSession:
@@ -419,6 +466,7 @@ class ChatSession:
     def _run_until_done(self, messages_before_turn: list[dict]) -> None:
         provider_name, model_name = _split_model(self.resolved_model)
         loop_guard = ToolLoopGuard()
+        undo_state: dict[str, str | None] = {"checkpoint_id": None}
         while True:
             if self.max_cost is not None:
                 self.total_cost = self.usage_store.summary(session_id=self.session_id)["total_cost"]
@@ -518,6 +566,14 @@ class ChatSession:
                 self.session_id, "assistant", response.content, model=self.resolved_model
             )
 
+            reasoning_text = "\n".join(
+                (b.get("text") or b.get("thinking") or "")
+                for b in response.content
+                if b.get("type") in ("reasoning", "thinking") and (b.get("text") or b.get("thinking"))
+            ).strip()
+            if reasoning_text:
+                self.outbox.put({"type": "reasoning", "text": reasoning_text})
+
             usage = response.usage
             input_tokens = usage.get("input_tokens", usage.get("prompt_tokens", 0)) or 0
             output_tokens = usage.get("output_tokens", usage.get("completion_tokens", 0)) or 0
@@ -615,7 +671,10 @@ class ChatSession:
                 return
 
             if response.stop_reason != "tool_use":
-                self.outbox.put({"type": "turn_done"})
+                self.outbox.put({
+                    "type": "turn_done",
+                    "undo_checkpoint_id": undo_state["checkpoint_id"],
+                })
                 return
 
             if not loop_guard.next_round_allowed():
@@ -642,13 +701,33 @@ class ChatSession:
                 self.outbox.put({"type": "turn_done"})
                 return
 
-            tool_results = self._execute_tools(response, loop_guard)
+            tool_results = self._execute_tools(response, loop_guard, undo_state)
             self.messages.append({"role": "user", "content": tool_results})
             self.chat_store.append_message(
                 self.session_id, "user", tool_results, model=self.resolved_model
             )
 
-    def _execute_tools(self, response, loop_guard: ToolLoopGuard | None = None) -> list[dict]:
+    def _ensure_pre_edit_checkpoint(self, undo_state: dict[str, str | None] | None) -> None:
+        if undo_state is None or undo_state.get("checkpoint_id") is not None:
+            return
+        if not (self.root / ".git").exists():
+            return
+        try:
+            cm = CheckpointManager(self.root)
+            entry = cm.snapshot(
+                self.messages, trigger="pre_chat_edit", summary="before chat edit",
+                session_id=self.session_id,
+            )
+            undo_state["checkpoint_id"] = entry["id"]
+        except Exception:
+            pass
+
+    def _execute_tools(
+        self,
+        response,
+        loop_guard: ToolLoopGuard | None = None,
+        undo_state: dict[str, str | None] | None = None,
+    ) -> list[dict]:
         tool_results = []
         for block in response.content:
             if block["type"] != "tool_use":
@@ -707,11 +786,27 @@ class ChatSession:
                         })
                         continue
 
+            if tool.name in ("write_file", "edit_file", "run_shell"):
+                self._ensure_pre_edit_checkpoint(undo_state)
+
+            self.outbox.put({
+                "type": "tool_start",
+                "id": block["id"],
+                "name": tool.name,
+                "summary": _summarize_tool_call(tool.name, block["input"]),
+            })
             result = tool.handler(block["input"])
             safe_output = (
                 loop_guard.process_result(tool.name, block["input"], result.content, result.is_error)
                 if loop_guard is not None else result.content
             )
+            self.outbox.put({
+                "type": "tool_end",
+                "id": block["id"],
+                "name": tool.name,
+                "ok": not result.is_error,
+                "preview": safe_output[:600],
+            })
             record_action(
                 self.action_log_store, self.session_id, "chat", tool.name, block["input"],
                 "error" if result.is_error else "ok", safe_output,

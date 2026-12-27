@@ -242,3 +242,63 @@ def test_chat_deepseek_emits_api_balance_delta_in_native_currency(project, monke
     assert "¥0.02 (CNY API)" in notes["0"]["note"]
     assert "balance: ¥109.98" in notes["0"]["note"]
     assert notes["0"]["created_at"]
+
+
+def test_chat_emits_reasoning_tool_timeline_and_undo_checkpoint(project, monkeypatch):
+    monkeypatch.setattr(chat_session_module, "finalize_session", lambda *a, **k: None)
+
+    turns = iter([
+        AgentResponse(
+            stop_reason="tool_use",
+            content=[
+                {"type": "reasoning", "text": "Inspecting target file before editing."},
+                {
+                    "type": "tool_use",
+                    "id": "call_write_1",
+                    "name": "write_file",
+                    "input": {"path": "hello.txt", "content": "hi\n"},
+                },
+            ],
+            usage={"prompt_tokens": 120, "completion_tokens": 40},
+        ),
+        AgentResponse(
+            stop_reason="end_turn",
+            content=[{"type": "text", "text": "Created hello.txt."}],
+            usage={"prompt_tokens": 160, "completion_tokens": 20},
+        ),
+    ])
+    monkeypatch.setattr(
+        chat_session_module,
+        "run_turn_stream",
+        lambda messages, system, tools, on_delta, model=None: next(turns),
+    )
+
+    session = chat_session_module.ChatSession(
+        root=project,
+        model="anthropic:claude-sonnet-5",
+        shell_allowlist=None,
+        auto_approve=True,
+    )
+    try:
+        session.send("create hello.txt")
+        turn_done_evt, seen = _wait_for(session.outbox, "turn_done")
+        session.close()
+        _wait_for(session.outbox, "closed")
+    finally:
+        session.join(timeout=10)
+
+    reasoning_evts = [e for e in seen if e["type"] == "reasoning"]
+    assert len(reasoning_evts) == 1
+    assert "Inspecting target file" in reasoning_evts[0]["text"]
+
+    start_evts = [e for e in seen if e["type"] == "tool_start"]
+    end_evts = [e for e in seen if e["type"] == "tool_end"]
+    assert len(start_evts) == 1
+    assert start_evts[0]["name"] == "write_file"
+    assert "hello.txt" in start_evts[0]["summary"]
+    assert len(end_evts) == 1
+    assert end_evts[0]["id"] == "call_write_1"
+    assert end_evts[0]["ok"] is True
+
+    assert turn_done_evt["undo_checkpoint_id"]
+    assert (project / "hello.txt").read_text(encoding="utf-8") == "hi\n"

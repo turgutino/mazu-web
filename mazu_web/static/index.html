@@ -2531,11 +2531,74 @@ function appendMsg(role, text, images, files) {
   return el;
 }
 
+function _renderDiffLines(oldStr, newStr) {
+  const oldLines = oldStr ? String(oldStr).split('\n') : [];
+  const newLines = newStr ? String(newStr).split('\n') : [];
+  const maxShow = 36;
+  let html = '';
+  oldLines.slice(0, maxShow).forEach(ln => {
+    html += `<div class="diff-line diff-del"><span class="diff-sign">-</span><span class="diff-code">${esc(ln)}</span></div>`;
+  });
+  if (oldLines.length > maxShow) {
+    html += `<div class="diff-more">… ${oldLines.length - maxShow} more removed lines</div>`;
+  }
+  newLines.slice(0, maxShow).forEach(ln => {
+    html += `<div class="diff-line diff-add"><span class="diff-sign">+</span><span class="diff-code">${esc(ln)}</span></div>`;
+  });
+  if (newLines.length > maxShow) {
+    html += `<div class="diff-more">… ${newLines.length - maxShow} more added lines</div>`;
+  }
+  return {html, added: newLines.length, removed: oldLines.length};
+}
+
 function appendConfirm(toolName, toolInput) {
   const log = $('#chat-log');
+  const inp = toolInput || {};
   const card = document.createElement('div');
   card.className = 'confirm-card';
-  card.innerHTML = `<div class="tool-call">${esc(toolName)}(${esc(JSON.stringify(toolInput))})</div><div class="btns"></div>`;
+
+  let bodyHtml = '';
+  if (toolName === 'edit_file' && inp.path) {
+    const diff = _renderDiffLines(inp.old_str || '', inp.new_str || '');
+    bodyHtml = `
+      <div class="confirm-head">
+        <span class="confirm-title">Edit <code>${esc(inp.path)}</code></span>
+        <span class="diff-stat"><span class="add">+${diff.added}</span> <span class="del">-${diff.removed}</span></span>
+      </div>
+      <div class="diff-box">${diff.html}</div>`;
+  } else if (toolName === 'write_file' && inp.path) {
+    const diff = _renderDiffLines('', inp.content || '');
+    bodyHtml = `
+      <div class="confirm-head">
+        <span class="confirm-title">Write <code>${esc(inp.path)}</code></span>
+        <span class="diff-stat"><span class="add">+${diff.added} lines</span></span>
+      </div>
+      <div class="diff-box">${diff.html}</div>`;
+  } else if (toolName === 'run_shell' && inp.command) {
+    bodyHtml = `
+      <div class="confirm-head"><span class="confirm-title">Run shell command</span></div>
+      <div class="confirm-cmd"><span class="cmd-prompt">$</span> ${esc(inp.command)}</div>`;
+  } else if (toolName === 'ask_council') {
+    bodyHtml = `
+      <div class="confirm-head"><span class="confirm-title">Consult Multi-Model Council</span></div>
+      <div class="confirm-desc">${esc(inp.question || '')}</div>`;
+  } else if (toolName === 'explore_approaches') {
+    bodyHtml = `
+      <div class="confirm-head"><span class="confirm-title">Explore Parallel Approaches</span></div>
+      <div class="confirm-desc">${esc(inp.task || '')}</div>`;
+  } else if (toolName === 'rollback_checkpoint') {
+    bodyHtml = `
+      <div class="confirm-head"><span class="confirm-title">Rollback to Checkpoint <code>${esc(inp.checkpoint_id || '')}</code></span></div>
+      <div class="confirm-desc">Restores project files, memory, and skills to this snapshot.</div>`;
+  } else if (toolName === 'run_curator') {
+    bodyHtml = `
+      <div class="confirm-head"><span class="confirm-title">Run Curator Maintenance</span></div>
+      <div class="confirm-desc">Clean up stale/duplicate memories and check saved skills.</div>`;
+  } else {
+    bodyHtml = `<div class="tool-call">${esc(toolName)}(${esc(JSON.stringify(inp))})</div>`;
+  }
+
+  card.innerHTML = `${bodyHtml}<div class="btns"></div>`;
   const btns = card.querySelector('.btns');
   const approve = document.createElement('button');
   approve.className = 'btn small'; approve.textContent = t('btn_run_it');
@@ -2546,6 +2609,89 @@ function appendConfirm(toolName, toolInput) {
   btns.appendChild(approve); btns.appendChild(deny);
   log.appendChild(card);
   log.scrollTop = log.scrollHeight;
+}
+
+function appendReasoningBlock(text) {
+  const log = $('#chat-log');
+  if (!log || !text) return;
+  const det = document.createElement('details');
+  det.className = 'thought-card';
+  det.innerHTML = `<summary><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span>Thought process</span></summary><div class="thought-body">${esc(text)}</div>`;
+  log.appendChild(det);
+  log.scrollTop = log.scrollHeight;
+}
+
+function appendToolStep(id, name, summary) {
+  const log = $('#chat-log');
+  if (!log) return;
+  const det = document.createElement('details');
+  det.className = 'tool-step running';
+  det.dataset.toolId = id || '';
+  det.innerHTML = `<summary><span class="tool-step-dot"></span><span class="tool-step-label">${esc(summary || name)}</span></summary><pre class="tool-step-out"></pre>`;
+  log.appendChild(det);
+  log.scrollTop = log.scrollHeight;
+}
+
+function finishToolStep(id, ok, preview) {
+  const log = $('#chat-log');
+  if (!log) return;
+  const steps = $$('.tool-step.running', log);
+  const el = (id && steps.find(s => s.dataset.toolId === id)) || steps[steps.length - 1];
+  if (!el) return;
+  el.classList.remove('running');
+  el.classList.add(ok ? 'ok' : 'err');
+  const dot = el.querySelector('.tool-step-dot');
+  if (dot) dot.innerHTML = ok ? ICON_CHECK_SM : ICON_X_SM;
+  const out = el.querySelector('.tool-step-out');
+  if (out) out.textContent = preview || (ok ? '(done)' : '(error)');
+}
+
+function attachUndoButton(checkpointId) {
+  if (!checkpointId) return;
+  const footers = $$('#chat-log .msg-footer:not(.user-footer)');
+  const footer = footers[footers.length - 1];
+  if (!footer || footer.querySelector('.msg-undo-btn')) return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'msg-undo-btn';
+  btn.title = `Restore project to pre-edit checkpoint ${checkpointId}`;
+  btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg><span>Undo</span>';
+  let armed = false;
+  let timer = null;
+  btn.addEventListener('click', async () => {
+    if (!armed) {
+      armed = true;
+      btn.classList.add('armed');
+      btn.querySelector('span').textContent = 'Confirm undo?';
+      timer = setTimeout(() => {
+        armed = false;
+        btn.classList.remove('armed');
+        if (btn.querySelector('span')) btn.querySelector('span').textContent = 'Undo';
+      }, 4000);
+      return;
+    }
+    clearTimeout(timer);
+    btn.disabled = true;
+    btn.querySelector('span').textContent = 'Restoring...';
+    try {
+      const res = await fetch(`/api/checkpoints/${encodeURIComponent(checkpointId)}/restore`, {method: 'POST'});
+      if (res.ok) {
+        btn.classList.remove('armed');
+        btn.classList.add('done');
+        btn.querySelector('span').textContent = 'Restored';
+        if (typeof loadDrawerCheckpoints === 'function') loadDrawerCheckpoints();
+      } else {
+        btn.disabled = false;
+        btn.querySelector('span').textContent = 'Failed';
+      }
+    } catch (e) {
+      btn.disabled = false;
+      btn.querySelector('span').textContent = 'Undo';
+    }
+  });
+  const meta = footer.querySelector('.msg-footer-meta');
+  if (meta) footer.insertBefore(btn, meta);
+  else footer.appendChild(btn);
 }
 
 async function respondConfirm(approved) {
@@ -2786,6 +2932,13 @@ async function startSession(resumeId) {
     } else if (event.type === 'context_compacted') {
       currentAssistantEl = null;
       appendMsg('system', `[context] ${event.text} ${event.detail}`);
+    } else if (event.type === 'reasoning') {
+      appendReasoningBlock(event.text);
+    } else if (event.type === 'tool_start') {
+      currentAssistantEl = null;
+      appendToolStep(event.id, event.name, event.summary);
+    } else if (event.type === 'tool_end') {
+      finishToolStep(event.id, event.ok, event.preview);
     } else if (event.type === 'confirm_request') {
       currentAssistantEl = null;
       appendConfirm(event.tool_name, event.tool_input);
@@ -2799,6 +2952,7 @@ async function startSession(resumeId) {
       appendMsg('system', `[usage] ${event.text}`);
     } else if (event.type === 'turn_done') {
       currentAssistantEl = null;
+      if (event.undo_checkpoint_id) attachUndoButton(event.undo_checkpoint_id);
       loadSidebarRecentChats();
     }
   };
