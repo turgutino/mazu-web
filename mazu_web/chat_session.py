@@ -247,7 +247,8 @@ class ChatSession:
         self.action_log_store = ActionLogStore(self.root / ".mazu" / "action_log.db")
         self.chat_store = ChatStore(self.root / ".mazu" / "chat_history.db")
         self.registry = build_registry(
-            self.root, self.memory_store, self.global_memory_store, self.skill_manager, self.session_id
+            self.root, self.memory_store, self.global_memory_store, self.skill_manager, self.session_id,
+            model=self.model, usage_store=self.usage_store,
         )
         if self.max_cost is not None and not self.cost_trackable:
             self.outbox.put({
