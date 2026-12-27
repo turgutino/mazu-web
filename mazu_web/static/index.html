@@ -2589,13 +2589,25 @@ function appendConfirm(toolName, toolInput) {
 
   let bodyHtml = '';
   if (toolName === 'edit_file' && inp.path) {
-    const diff = _renderDiffLines(inp.old_str || '', inp.new_str || '');
+    const pairs = Array.isArray(inp.edits) && inp.edits.length
+      ? inp.edits
+      : [{old_str: inp.old_str || '', new_str: inp.new_str || ''}];
+    let totalAdd = 0, totalRem = 0, combinedHtml = '';
+    pairs.forEach((pair, idx) => {
+      const d = _renderDiffLines(pair.old_str || '', pair.new_str || '');
+      totalAdd += d.added;
+      totalRem += d.removed;
+      if (pairs.length > 1) {
+        combinedHtml += `<div class="diff-sep">Edit ${idx + 1} of ${pairs.length}</div>`;
+      }
+      combinedHtml += d.html;
+    });
     bodyHtml = `
       <div class="confirm-head">
         <span class="confirm-title">Edit <code>${esc(inp.path)}</code></span>
-        <span class="diff-stat"><span class="add">+${diff.added}</span> <span class="del">-${diff.removed}</span></span>
+        <span class="diff-stat"><span class="add">+${totalAdd}</span> <span class="del">-${totalRem}</span></span>
       </div>
-      <div class="diff-box">${diff.html}</div>`;
+      <div class="diff-box">${combinedHtml}</div>`;
   } else if (toolName === 'write_file' && inp.path) {
     const diff = _renderDiffLines('', inp.content || '');
     bodyHtml = `

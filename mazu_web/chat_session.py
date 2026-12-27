@@ -106,6 +106,8 @@ def _summarize_tool_call(name: str, inp: dict) -> str:
         return f"Finding files `{inp.get('pattern', '')}`"
     if name == "list_dir":
         return f"Listing {inp.get('path') or '.'}"
+    if name == "code_outline":
+        return f"Outlining {inp.get('path', '')}"
     if name == "edit_file":
         return f"Editing {inp.get('path', '')}"
     if name == "write_file":
