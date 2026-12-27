@@ -27,9 +27,8 @@
     <button class="btn" id="sidebar-new-chat" data-i18n="chat_new">+ New chat</button>
   </div>
   <nav id="primary-nav">
-    <button data-group="workspace" class="active"><span class="glyph" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span data-i18n="nav_group_workspace">Workspace</span></button>
-    <button data-group="state"><span class="glyph" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></span><span data-i18n="nav_group_state">Memory &amp; State</span></button>
-    <button data-group="activity"><span class="glyph" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span><span data-i18n="nav_group_activity">Activity</span></button>
+    <button data-group="chat" class="active"><span class="glyph" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span data-i18n="nav_chat">Chat</span></button>
+    <button data-group="usage"><span class="glyph" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span><span data-i18n="nav_usage">Usage</span></button>
     <button data-group="settings"><span class="glyph" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span><span data-i18n="nav_group_settings">Settings</span></button>
   </nav>
   <div id="sidebar-recent-wrap">
@@ -72,19 +71,8 @@
 <main>
   <div id="subnav-bar">
     <nav id="nav">
-      <button data-tab="chat" data-group="workspace" class="active in-group"><span data-i18n="nav_chat">Chat</span></button>
-      <button data-tab="history" data-group="workspace" class="in-group"><span data-i18n="nav_history">History</span></button>
-      <button data-tab="run" data-group="workspace" class="in-group"><span data-i18n="nav_run">Run</span></button>
-      <button data-tab="explore" data-group="workspace" class="in-group"><span data-i18n="nav_explore">Explore</span></button>
-      <button data-tab="council" data-group="workspace" class="in-group"><span data-i18n="nav_council">Council</span></button>
-      <button data-tab="checkpoints" data-group="state"><span data-i18n="nav_checkpoints">Checkpoints</span></button>
-      <button data-tab="memory" data-group="state"><span data-i18n="nav_memory">Memory</span></button>
-      <button data-tab="skills" data-group="state"><span data-i18n="nav_skills">Skills</span></button>
-      <button data-tab="curator" data-group="state"><span data-i18n="nav_curator">Curator</span></button>
-      <button data-tab="runs" data-group="activity"><span data-i18n="nav_runs">Runs</span></button>
-      <button data-tab="log" data-group="activity"><span data-i18n="nav_log">Log</span></button>
-      <button data-tab="usage" data-group="activity"><span data-i18n="nav_usage">Usage</span></button>
-      <button data-tab="router" data-group="activity"><span data-i18n="nav_router">Router</span></button>
+      <button data-tab="chat" data-group="chat" class="active in-group"><span data-i18n="nav_chat">Chat</span></button>
+      <button data-tab="usage" data-group="usage"><span data-i18n="nav_usage">Usage</span></button>
       <button data-tab="config" data-group="settings"><span data-i18n="nav_config">Config</span></button>
       <button data-tab="models" data-group="settings"><span data-i18n="nav_models">Models</span></button>
       <button data-tab="doctor" data-group="settings"><span data-i18n="nav_doctor">Doctor</span></button>
@@ -1369,7 +1357,7 @@ const loaders = {
   explore: loadExploreTestCommandSuggestion,
 };
 const GROUP_DEFAULT_TAB = {
-  workspace: 'chat', state: 'checkpoints', activity: 'runs', settings: 'config',
+  chat: 'chat', usage: 'usage', settings: 'config',
 };
 function activateGroup(groupName) {
   $$('#primary-nav button').forEach(b => b.classList.toggle('active', b.dataset.group === groupName));
