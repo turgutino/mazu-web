@@ -1696,7 +1696,7 @@ async function loadMissionQueue() {
     $$('.mq-undo', list).forEach(b => b.addEventListener('click', async () => {
       b.disabled = true;
       b.textContent = 'Restoring...';
-      const r = await fetch(`/api/checkpoints/${encodeURIComponent(b.dataset.cp)}/restore`, {method: 'POST'});
+      const r = await fetch(`/api/checkpoints/${encodeURIComponent(b.dataset.cp)}/rollback`, {method: 'POST'});
       b.textContent = r.ok ? 'Restored' : 'Failed';
     }));
     $$('.mq-open-report', list).forEach(b => b.addEventListener('click', () => {
@@ -2846,7 +2846,7 @@ function attachUndoButton(checkpointId) {
     btn.disabled = true;
     btn.querySelector('span').textContent = 'Restoring...';
     try {
-      const res = await fetch(`/api/checkpoints/${encodeURIComponent(checkpointId)}/restore`, {method: 'POST'});
+      const res = await fetch(`/api/checkpoints/${encodeURIComponent(checkpointId)}/rollback`, {method: 'POST'});
       if (res.ok) {
         btn.classList.remove('armed');
         btn.classList.add('done');
@@ -3613,7 +3613,7 @@ function appendDeliveryPackage(delivery) {
       undoBtn.disabled = true;
       undoBtn.textContent = 'Restoring...';
       try {
-        const r = await fetch(`/api/checkpoints/${encodeURIComponent(delivery.undo_checkpoint_id)}/restore`, {method: 'POST'});
+        const r = await fetch(`/api/checkpoints/${encodeURIComponent(delivery.undo_checkpoint_id)}/rollback`, {method: 'POST'});
         if (r.ok) {
           undoBtn.textContent = 'Restored';
           card.classList.add('reverted');

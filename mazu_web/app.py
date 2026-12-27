@@ -1055,6 +1055,7 @@ def create_app(
         return jsonify({"entry": entry, "diff_stat": diff_stat})
 
     @app.post("/api/checkpoints/<checkpoint_id>/rollback")
+    @app.post("/api/checkpoints/<checkpoint_id>/restore")
     def rollback_checkpoint(checkpoint_id: str):
         checkpoint_manager = CheckpointManager(project["root"])
         try:
