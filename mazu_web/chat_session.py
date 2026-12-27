@@ -133,6 +133,12 @@ def _summarize_tool_call(name: str, inp: dict) -> str:
         return f"Remembering: {inp.get('title', '')}"
     if name == "recall":
         return f"Recalling: {inp.get('query', '')}"
+    if name == "web_search":
+        q = str(inp.get("query", "")).strip()
+        return f"Searching web: {q[:60]}{'...' if len(q) > 60 else ''}"
+    if name == "fetch_url":
+        u = str(inp.get("url", "")).strip()
+        return f"Fetching {u[:65]}{'...' if len(u) > 65 else ''}"
     return name
 
 
