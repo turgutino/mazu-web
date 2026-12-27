@@ -666,6 +666,19 @@
 <aside id="context-drawer">
   <div>
     <div class="drawer-section-head">
+      <span class="drawer-section-title">Mission Queue</span>
+      <span id="mq-status-tag" class="mq-status-tag">idle</span>
+    </div>
+    <textarea id="mq-input" rows="2" placeholder="Add 1 or more goals (one per line)..."></textarea>
+    <div class="mq-actions">
+      <button type="button" class="btn ghost small" id="mq-add-btn">+ Queue</button>
+      <button type="button" class="btn small" id="mq-start-btn">Start</button>
+      <button type="button" class="btn ghost small" id="mq-stop-btn" style="display:none;">Stop</button>
+    </div>
+    <div id="mq-list"><div class="recent-chat-empty">No queued missions</div></div>
+  </div>
+  <div>
+    <div class="drawer-section-head">
       <span class="drawer-section-title" data-i18n="nav_checkpoints">Checkpoints</span>
       <button type="button" class="drawer-link" id="drawer-open-checkpoints" data-i18n="drawer_view_all">View all</button>
     </div>
@@ -1627,7 +1640,79 @@ $('#drawer-toggle-btn')?.addEventListener('click', () => {
   const btn = $('#drawer-toggle-btn');
   const open = drawer.classList.toggle('open');
   btn.classList.toggle('active', open);
-  if (open) loadContextDrawer();
+  if (open) {
+    loadContextDrawer();
+    loadMissionQueue();
+  }
+});
+
+let _mqPollTimer = null;
+async function loadMissionQueue() {
+  try {
+    const data = await (await fetch('/api/missions')).json();
+    const list = $('#mq-list');
+    const tag = $('#mq-status-tag');
+    const startBtn = $('#mq-start-btn');
+    const stopBtn = $('#mq-stop-btn');
+    if (tag) {
+      tag.textContent = data.running ? 'running' : 'idle';
+      tag.classList.toggle('running', !!data.running);
+    }
+    if (startBtn) startBtn.style.display = data.running ? 'none' : '';
+    if (stopBtn) stopBtn.style.display = data.running ? '' : 'none';
+    if (data.running && !_mqPollTimer) {
+      _mqPollTimer = setInterval(loadMissionQueue, 3000);
+    } else if (!data.running && _mqPollTimer) {
+      clearInterval(_mqPollTimer);
+      _mqPollTimer = null;
+    }
+    if (!list) return;
+    const items = data.items || [];
+    if (!items.length) {
+      list.innerHTML = '<div class="recent-chat-empty">No queued missions</div>';
+      return;
+    }
+    list.innerHTML = items.map(m => `
+      <div class="mq-item ${esc(m.status)}">
+        <div class="mq-item-top">
+          <span class="mq-item-badge">${esc(m.status)}</span>
+          <span class="mq-item-goal">${esc(m.goal)}</span>
+          ${m.status !== 'running' ? `<button type="button" class="mq-del" data-id="${m.id}" title="Remove">×</button>` : ''}
+        </div>
+        ${m.summary ? `<div class="mq-item-sub">${esc(m.summary.slice(0, 120))}</div>` : ''}
+        ${m.checkpoint_id && m.status !== 'pending' ? `<button type="button" class="drawer-link mq-undo" data-cp="${esc(m.checkpoint_id)}">Undo to pre-mission</button>` : ''}
+      </div>`).join('');
+    $$('.mq-del', list).forEach(b => b.addEventListener('click', async () => {
+      await fetch(`/api/missions/${b.dataset.id}`, {method: 'DELETE'});
+      loadMissionQueue();
+    }));
+    $$('.mq-undo', list).forEach(b => b.addEventListener('click', async () => {
+      b.disabled = true;
+      b.textContent = 'Restoring...';
+      const r = await fetch(`/api/checkpoints/${encodeURIComponent(b.dataset.cp)}/restore`, {method: 'POST'});
+      b.textContent = r.ok ? 'Restored' : 'Failed';
+    }));
+  } catch (_) {}
+}
+
+$('#mq-add-btn')?.addEventListener('click', async () => {
+  const inp = $('#mq-input');
+  const goals = (inp?.value || '').split('\n').map(s => s.trim()).filter(Boolean);
+  if (!goals.length) return;
+  const r = await fetch('/api/missions', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({goals, verify: true}),
+  });
+  if (r.ok && inp) inp.value = '';
+  loadMissionQueue();
+});
+$('#mq-start-btn')?.addEventListener('click', async () => {
+  await fetch('/api/missions/start', {method: 'POST'});
+  loadMissionQueue();
+});
+$('#mq-stop-btn')?.addEventListener('click', async () => {
+  await fetch('/api/missions/stop', {method: 'POST'});
+  loadMissionQueue();
 });
 $('#drawer-open-checkpoints')?.addEventListener('click', () => activateTab('checkpoints'));
 $('#drawer-open-memory')?.addEventListener('click', () => activateTab('memory'));
@@ -2858,13 +2943,14 @@ function attachAssistantFooter(assistantEl, usageLine, timeLabel) {
   }
 }
 
-function renderMessageHistory(messages, sid, serverUsageNotes) {
+function renderMessageHistory(messages, sid, serverUsageNotes, serverUiEvents) {
   // Only replays the human-visible turns (user text, assistant text) plus any
-  // persisted per-turn usage lines (server SQLite + localStorage fallback) so
-  // cost/balance survives F5, browser switches, and PC reboots.
+  // persisted per-turn usage lines & visual cards (Mission, Critic, Screenshots,
+  // Delivery Package) so everything survives F5, browser switches, and PC reboots.
   const log = $('#chat-log');
   log.innerHTML = '';
   const savedUsage = Object.assign({}, _loadSavedUsageMap(sid || sessionId), serverUsageNotes || {});
+  const uiEventsMap = serverUiEvents || {};
   let assistantIdx = 0;
   for (const m of messages) {
     if (m.role === 'user' && typeof m.content === 'string') {
@@ -2882,6 +2968,16 @@ function renderMessageHistory(messages, sid, serverUsageNotes) {
     } else if (m.role === 'assistant' && Array.isArray(m.content)) {
       const text = m.content.filter(b => b.type === 'text').map(b => b.text).join('');
       if (text) {
+        const turnEvents = uiEventsMap[String(assistantIdx)] || [];
+        // Replay pre-reply cards (mission_plan, browser_screenshot, critic_review) before text
+        turnEvents.forEach(ev => {
+          if (ev.type === 'mission_plan') renderMissionPlanCard(ev.payload.goal, ev.payload.steps || []);
+          else if (ev.type === 'browser_screenshot') appendScreenshotCard(ev.payload.filename, ev.payload.url);
+          else if (ev.type === 'critic_review') appendCriticCard(ev.payload.verdict, ev.payload.text);
+        });
+        // Close active mission card marker so later turns start fresh
+        log.querySelectorAll('.mission-card[data-active="1"]').forEach(c => { c.dataset.active = '0'; });
+
         const el = appendMsg('assistant', '');
         setAssistantContent(el, text);
         const raw = savedUsage[String(assistantIdx)];
@@ -2890,6 +2986,11 @@ function renderMessageHistory(messages, sid, serverUsageNotes) {
           ? _fmtTime(raw.created_at)
           : _fmtTime(m.created_at);
         attachAssistantFooter(el, usageLine, timeStr);
+
+        // Replay end-of-turn Delivery Package card after assistant footer
+        turnEvents.forEach(ev => {
+          if (ev.type === 'delivery') appendDeliveryPackage(ev.payload);
+        });
         assistantIdx += 1;
       }
     }
@@ -2927,11 +3028,12 @@ async function startSession(resumeId) {
   syncSafetyUI();
   if ($('#chat-max-cost')) $('#chat-max-cost').value = data.max_cost != null ? String(data.max_cost) : '';
   if (resumeId) {
-    const [history, serverUsageNotes] = await Promise.all([
+    const [history, serverUsageNotes, serverUiEvents] = await Promise.all([
       fetch(`/api/chat/sessions/${sessionId}/messages?include_timestamps=1`).then(r => r.json()),
       fetch(`/api/chat/sessions/${sessionId}/usage-notes`).then(r => r.json()).catch(() => ({})),
+      fetch(`/api/chat/sessions/${sessionId}/ui-events`).then(r => r.json()).catch(() => ({})),
     ]);
-    renderMessageHistory(history, sessionId, serverUsageNotes);
+    renderMessageHistory(history, sessionId, serverUsageNotes, serverUiEvents);
   }
   chatEventSource = new EventSource(`/api/chat/${sessionId}/events`);
   chatEventSource.onmessage = (e) => {

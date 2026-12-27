@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+import json
 import queue
 import sqlite3
 import threading
@@ -85,6 +86,78 @@ def load_chat_usage_notes(db_path: Path, session_id: str) -> dict[str, dict]:
                 (session_id,),
             ).fetchall()
             return {str(idx): {"note": note, "created_at": None} for idx, note in rows}
+        finally:
+            conn.close()
+    except Exception:
+        return {}
+
+
+def save_chat_ui_event(
+    db_path: Path, session_id: str, assistant_index: int, event_type: str, payload: dict
+) -> None:
+    """Persists rich visual turn artifacts (mission_plan, critic_review,
+    browser_screenshot, delivery) in chat_history.db so they survive F5 refreshes
+    and PC reboots alongside the conversation.
+    """
+    if assistant_index < 0 or not event_type or not payload:
+        return
+    try:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS chat_ui_events ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "session_id TEXT NOT NULL, "
+                "assistant_index INTEGER NOT NULL, "
+                "event_type TEXT NOT NULL, "
+                "payload_json TEXT NOT NULL, "
+                "created_at TEXT)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_chat_ui_events_sess "
+                "ON chat_ui_events(session_id, assistant_index, id)"
+            )
+            conn.execute(
+                "INSERT INTO chat_ui_events (session_id, assistant_index, event_type, payload_json, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    session_id,
+                    assistant_index,
+                    event_type,
+                    json.dumps(payload),
+                    datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+
+def load_chat_ui_events(db_path: Path, session_id: str) -> dict[str, list[dict]]:
+    if not db_path.exists():
+        return {}
+    try:
+        conn = sqlite3.connect(db_path)
+        try:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(chat_ui_events)")}
+            if not cols:
+                return {}
+            rows = conn.execute(
+                "SELECT assistant_index, event_type, payload_json FROM chat_ui_events "
+                "WHERE session_id = ? ORDER BY assistant_index ASC, id ASC",
+                (session_id,),
+            ).fetchall()
+            grouped: dict[str, list[dict]] = {}
+            for idx, etype, pjson in rows:
+                try:
+                    payload = json.loads(pjson)
+                except Exception:
+                    continue
+                grouped.setdefault(str(idx), []).append({"type": etype, "payload": payload})
+            return grouped
         finally:
             conn.close()
     except Exception:
@@ -543,6 +616,7 @@ class ChatSession:
             "verify_status": None,
             "critic_verdict": None,
             "screenshots": [],
+            "ui_events": [],
         }
         verify_attempts = 0
         max_verify_retries = 2
@@ -820,6 +894,20 @@ class ChatSession:
                             "screenshots": list(undo_state.get("screenshots") or []),
                             "undo_checkpoint_id": undo_state.get("checkpoint_id"),
                         }
+                # Persist all visual cards (mission_plan, critic_review, screenshots, delivery)
+                # under the final visible assistant message index so F5/reboots replay them cleanly.
+                final_vis_idx = sum(
+                    1 for m in self.messages
+                    if m.get("role") == "assistant"
+                    and isinstance(m.get("content"), list)
+                    and any(b.get("type") == "text" and b.get("text") for b in m["content"])
+                ) - 1
+                if final_vis_idx >= 0:
+                    db_path = self.root / ".mazu" / "chat_history.db"
+                    for etype, epayload in (undo_state.get("ui_events") or []):
+                        save_chat_ui_event(db_path, self.session_id, final_vis_idx, etype, epayload)
+                    if delivery is not None:
+                        save_chat_ui_event(db_path, self.session_id, final_vis_idx, "delivery", delivery)
                 self.outbox.put({
                     "type": "turn_done",
                     "undo_checkpoint_id": undo_state["checkpoint_id"],
@@ -974,32 +1062,31 @@ class ChatSession:
                 if tool.name == "update_mission_plan":
                     ms = load_mission_state(self.root)
                     if ms:
-                        self.outbox.put({
-                            "type": "mission_plan",
-                            "goal": ms.get("goal", ""),
-                            "steps": ms.get("steps", []),
-                        })
+                        mp_payload = {"goal": ms.get("goal", ""), "steps": ms.get("steps", [])}
+                        self.outbox.put({"type": "mission_plan", **mp_payload})
+                        if undo_state is not None:
+                            # Keep only the latest mission_plan state for clean F5 replay.
+                            undo_state["ui_events"] = [
+                                ev for ev in undo_state["ui_events"] if ev[0] != "mission_plan"
+                            ]
+                            undo_state["ui_events"].append(("mission_plan", mp_payload))
                 elif tool.name == "review_changes":
                     verdict = "NEEDS_FIX" if "VERDICT: NEEDS_FIX" in safe_output else "PASS"
+                    crit_payload = {"verdict": verdict, "text": safe_output[:1800]}
                     if undo_state is not None:
                         undo_state["critic_verdict"] = verdict
-                    self.outbox.put({
-                        "type": "critic_review",
-                        "verdict": verdict,
-                        "text": safe_output[:1800],
-                    })
+                        undo_state["ui_events"].append(("critic_review", crit_payload))
+                    self.outbox.put({"type": "critic_review", **crit_payload})
                 elif tool.name == "browser_inspect":
                     for ln in safe_output.splitlines():
                         if ln.startswith("SCREENSHOT:"):
                             fname = ln.split(":", 1)[1].strip()
                             if fname:
+                                shot_payload = {"filename": fname, "url": str(block["input"].get("url") or "")}
                                 if undo_state is not None:
                                     undo_state["screenshots"].append(fname)
-                                self.outbox.put({
-                                    "type": "browser_screenshot",
-                                    "filename": fname,
-                                    "url": str(block["input"].get("url") or ""),
-                                })
+                                    undo_state["ui_events"].append(("browser_screenshot", shot_payload))
+                                self.outbox.put({"type": "browser_screenshot", **shot_payload})
                             break
                 if tool.name == "remember":
                     label = str(block["input"].get("title") or block["input"].get("content") or "memory").strip()[:80]

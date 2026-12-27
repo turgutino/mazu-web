@@ -634,6 +634,12 @@ def create_app(
 
         return jsonify(load_chat_usage_notes(_chat_db_path(), session_id))
 
+    @app.get("/api/chat/sessions/<session_id>/ui-events")
+    def get_chat_session_ui_events(session_id: str):
+        from mazu_web.chat_session import load_chat_ui_events
+
+        return jsonify(load_chat_ui_events(_chat_db_path(), session_id))
+
     @app.patch("/api/chat/sessions/<session_id>")
     def rename_chat_session(session_id: str):
         body = request.get_json(silent=True) or {}
@@ -749,6 +755,86 @@ def create_app(
         if not target.is_file():
             return jsonify({"error": "screenshot not found"}), 404
         return send_from_directory(shots_dir, safe_name, mimetype="image/png")
+
+    mission_runners: dict[str, object] = {}
+
+    def _get_mission_runner():
+        from mazu.agent.mission_queue import MissionQueueRunner
+
+        key = str(project["root"])
+        runner = mission_runners.get(key)
+        if runner is None:
+            runner = MissionQueueRunner(project["root"], model=model)
+            mission_runners[key] = runner
+        return runner
+
+    @app.get("/api/missions")
+    def list_missions():
+        from mazu.agent.mission_queue import MissionQueueStore
+
+        store = MissionQueueStore(project["root"] / ".mazu" / "mission_queue.db")
+        try:
+            items = store.list_missions()
+        finally:
+            store.close()
+        runner = mission_runners.get(str(project["root"]))
+        running = bool(runner is not None and runner.is_running)
+        return jsonify({"running": running, "items": items})
+
+    @app.post("/api/missions")
+    def enqueue_missions():
+        from mazu.agent.mission_queue import MissionQueueStore
+
+        body = request.get_json(silent=True) or {}
+        goals = body.get("goals")
+        if goals is None and body.get("goal"):
+            goals = [body["goal"]]
+        if not isinstance(goals, list) or not [g for g in goals if str(g).strip()]:
+            return jsonify({"error": "provide at least one non-empty goal"}), 400
+        max_steps = int(body.get("max_steps", 15))
+        max_cost = body.get("max_cost")
+        max_cost = float(max_cost) if max_cost not in (None, "") else None
+        verify = bool(body.get("verify", True))
+        rollback_on_fail = bool(body.get("rollback_on_fail", False))
+        store = MissionQueueStore(project["root"] / ".mazu" / "mission_queue.db")
+        ids = []
+        try:
+            for g in goals:
+                g_str = str(g).strip()
+                if g_str:
+                    ids.append(store.enqueue(
+                        g_str, max_steps=max_steps, max_cost=max_cost,
+                        verify=verify, rollback_on_fail=rollback_on_fail,
+                    ))
+        finally:
+            store.close()
+        return jsonify({"ok": True, "ids": ids})
+
+    @app.post("/api/missions/start")
+    def start_mission_queue():
+        runner = _get_mission_runner()
+        started = runner.start()
+        return jsonify({"ok": True, "started": started, "running": runner.is_running})
+
+    @app.post("/api/missions/stop")
+    def stop_mission_queue():
+        runner = mission_runners.get(str(project["root"]))
+        if runner is not None:
+            runner.stop()
+        return jsonify({"ok": True})
+
+    @app.delete("/api/missions/<int:mission_id>")
+    def delete_mission_item(mission_id: int):
+        from mazu.agent.mission_queue import MissionQueueStore
+
+        store = MissionQueueStore(project["root"] / ".mazu" / "mission_queue.db")
+        try:
+            ok = store.delete_mission(mission_id)
+        finally:
+            store.close()
+        if not ok:
+            return jsonify({"error": "cannot delete running or missing mission"}), 400
+        return jsonify({"ok": True})
 
     @app.post("/api/chat/<session_id>/max_cost")
     def chat_set_max_cost(session_id: str):

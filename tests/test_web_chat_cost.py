@@ -472,3 +472,13 @@ def test_chat_emits_mission_plan_critic_review_and_delivery_package(project, mon
     assert turn_done_evt["delivery"] is not None
     assert turn_done_evt["delivery"]["critic_verdict"] == "PASS"
     assert turn_done_evt["delivery"]["file_count"] >= 1
+
+    # Survives F5 / PC reboot via chat_ui_events table in chat_history.db.
+    ui_events = chat_session_module.load_chat_ui_events(
+        project / ".mazu" / "chat_history.db", session.session_id
+    )
+    assert "0" in ui_events
+    types = [ev["type"] for ev in ui_events["0"]]
+    assert "mission_plan" in types
+    assert "critic_review" in types
+    assert "delivery" in types
