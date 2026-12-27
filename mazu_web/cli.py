@@ -12,6 +12,7 @@ def _parse_shell_allowlist(raw: str | None) -> list[str] | None:
 @click.command()
 @click.option("--host", default="127.0.0.1", show_default=True, help="Bind address. Keep this local -- there is no auth.")
 @click.option("--port", default=8765, show_default=True, type=int)
+@click.option("--root", "explicit_root", default=None, type=click.Path(file_okay=False, path_type=Path), help="Explicit project directory (defaults to last selected project, or current working directory).")
 @click.option("--model", default=None, help="Override the model for chat sessions started in this UI.")
 @click.option(
     "--shell-allowlist",
@@ -27,7 +28,12 @@ def _parse_shell_allowlist(raw: str | None) -> list[str] | None:
     "Only needed if you deliberately serve beyond your own machine, which is not recommended.",
 )
 def main(
-    host: str, port: int, model: str | None, shell_allowlist: str | None, allowed_hosts: tuple[str, ...]
+    host: str,
+    port: int,
+    explicit_root: Path | None,
+    model: str | None,
+    shell_allowlist: str | None,
+    allowed_hosts: tuple[str, ...],
 ) -> None:
     """Launch a local browser UI for Mazu: chat, run, explore, council, checkpoints,
     memory, skills, runs, router, usage, action log, models, doctor, and config --
@@ -37,14 +43,19 @@ def main(
     by default -- there is no authentication, so do not expose --host beyond your
     own machine.
     """
-    from mazu_web.app import create_app
+    from mazu_web.app import _load_recent_projects, create_app
 
-    root = Path.cwd()
+    if explicit_root is not None:
+        root = explicit_root.resolve()
+    else:
+        recent = _load_recent_projects()
+        saved = Path(recent[0]) if recent else None
+        root = saved if (saved is not None and saved.is_dir()) else Path.cwd()
     extra_hosts = list(allowed_hosts)
     if host not in ("0.0.0.0", "::"):
         extra_hosts.append(host)
     app = create_app(root, model, _parse_shell_allowlist(shell_allowlist), allowed_hosts=extra_hosts)
-    click.echo(f"mazu-web running at http://{host}:{port} (Ctrl+C to stop)")
+    click.echo(f"mazu-web running at http://{host}:{port} (project: {root}) (Ctrl+C to stop)")
     app.run(host=host, port=port, threaded=True)
 
 
