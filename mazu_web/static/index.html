@@ -1707,6 +1707,15 @@ $('#mq-add-btn')?.addEventListener('click', async () => {
   loadMissionQueue();
 });
 $('#mq-start-btn')?.addEventListener('click', async () => {
+  const inp = $('#mq-input');
+  const pendingTextGoals = (inp?.value || '').split('\n').map(s => s.trim()).filter(Boolean);
+  if (pendingTextGoals.length) {
+    const r = await fetch('/api/missions', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({goals: pendingTextGoals, verify: true}),
+    });
+    if (r.ok && inp) inp.value = '';
+  }
   await fetch('/api/missions/start', {method: 'POST'});
   loadMissionQueue();
 });
