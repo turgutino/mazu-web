@@ -2,6 +2,12 @@
 
 All notable changes to `mazu-web` are documented here, newest first.
 
+## 0.5.1 — 1-Command Install, All Providers Bundled & Auto-Open Browser (2026-12-28)
+
+- Bundled `mazu[openai,gemini,documents]>=0.26.0` directly in `mazu-web` dependencies so `pip install mazu-web && mazu-web` works out-of-the-box with DeepSeek, OpenAI, Anthropic, Gemini, and local models.
+- Automatically opens `http://127.0.0.1:8765` in the default browser on startup (added `--no-browser` flag to opt out).
+- Added 1-command Windows (`install.ps1`) and macOS/Linux (`install.sh`) installers in the core `Mazu` repository.
+
 ## 0.5.0 — Warm Obsidian UI, Live Engineering Timeline, Mission Queue & Full Persistence (2026-12-27)
 
 - **Warm Obsidian UI Redesign & Simplified Navigation:**

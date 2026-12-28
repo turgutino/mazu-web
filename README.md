@@ -26,11 +26,25 @@ Run and Explore and Council share one server-wide lock: all three wrap print()-o
 
 ## Install
 
-```bash
-pip install mazu-web
+### 1-Command Install (Recommended — installs Mazu + mazu-web + all providers and opens your browser)
+
+**Windows (CMD or PowerShell):**
+```bat
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/turgutino/Mazu/main/install.ps1 | iex"
 ```
 
-Depends on the core [`mazu`](https://pypi.org/project/mazu/) package (`mazu[documents]>=0.26.0`, pulled from PyPI automatically).
+**macOS / Linux:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/turgutino/Mazu/main/install.sh | sh
+```
+
+### Or via pip
+
+```bash
+pip install mazu-web && mazu-web
+```
+
+Depends on the core [`mazu`](https://pypi.org/project/mazu/) package (`mazu[openai,gemini,documents]>=0.26.0`, pulled from PyPI automatically). Opens `http://127.0.0.1:8765` in your default browser automatically (pass `--no-browser` to disable).
 
 ## Run
 
