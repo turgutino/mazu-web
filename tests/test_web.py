@@ -374,3 +374,77 @@ def test_usage_clear_endpoint_resets_local_usage_log(project):
     assert res.status_code == 200
     assert res.get_json() == {"ok": True, "cleared": 1}
     assert client.get("/api/usage").get_json()["total_calls"] == 0
+
+
+def test_chat_export_markdown_preserves_visible_turns(project):
+    from mazu.chat.store import ChatStore
+
+    db = ChatStore(project / ".mazu" / "chat_history.db")
+    code = "Here is the answer:\n\n```python\nprint('héllo')\n```"
+    try:
+        db.append_message("export-session", "user", "Explain this example")
+        db.append_message("export-session", "assistant", [
+            {"type": "thinking", "thinking": "internal-only"},
+            {"type": "text", "text": code},
+            {"type": "tool_use", "id": "x", "name": "read_file", "input": {"path": "tool-only"}},
+        ])
+        db.append_message("export-session", "user", [
+            {"type": "tool_result", "tool_use_id": "x", "content": "tool-result-only"},
+        ])
+        db.append_message("export-session", "user", [
+            {"type": "image", "source": {"type": "base64", "data": "image-only"}},
+            {"type": "text", "text": "Second question"},
+        ])
+        db.append_message("export-session", "assistant", "Second answer")
+        db.append_message("other-session", "user", "unrelated-session")
+        db.rename_session("export-session", "Demo transcript")
+    finally:
+        db.close()
+
+    client = create_app(project, None, None).test_client()
+    response = client.get("/api/chat/sessions/export-session/export")
+    assert response.status_code == 200
+    assert response.content_type.startswith("text/markdown; charset=utf-8")
+    assert response.headers["Content-Disposition"] == 'attachment; filename="mazu-chat-export-session.md"'
+    assert response.headers["Cache-Control"] == "no-store"
+    body = response.get_data(as_text=True)
+    assert body.startswith("# Demo transcript\n\nExported: ")
+    assert "## User\n\nExplain this example" in body
+    assert "## Assistant\n\n" + code in body
+    assert "## User\n\nSecond question" in body
+    assert "## Assistant\n\nSecond answer" in body
+    assert body.count("## User") == 2
+    for hidden in ("internal-only", "tool-only", "tool-result-only", "image-only", "unrelated-session"):
+        assert hidden not in body
+
+
+def test_chat_export_unknown_id_does_not_create_db(project):
+    client = create_app(project, None, None).test_client()
+    db_path = project / ".mazu" / "chat_history.db"
+    response = client.get("/api/chat/sessions/missing/export")
+    assert response.status_code == 404
+    assert response.get_json() == {"error": "session not found"}
+    assert not db_path.exists()
+
+    from mazu.chat.store import ChatStore
+    db = ChatStore(db_path)
+    db.append_message("existing", "user", "hello")
+    db.close()
+    response = client.get("/api/chat/sessions/missing/export")
+    assert response.status_code == 404
+    assert response.get_json() == {"error": "session not found"}
+
+
+def test_chat_export_sanitizes_filename(project):
+    from mazu.chat.store import ChatStore
+
+    db = ChatStore(project / ".mazu" / "chat_history.db")
+    try:
+        db.append_message('bad" name', "user", "hello")
+    finally:
+        db.close()
+    response = create_app(project, None, None).test_client().get(
+        "/api/chat/sessions/bad%22%20name/export"
+    )
+    assert response.status_code == 200
+    assert response.headers["Content-Disposition"] == 'attachment; filename="mazu-chat-bad_name.md"'
