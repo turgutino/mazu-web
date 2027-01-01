@@ -1501,6 +1501,15 @@ async function loadSidebarRecentChats(queryOverride) {
         input.select();
       });
 
+      const exportBtn = document.createElement('a');
+      exportBtn.className = 'recent-act-btn';
+      exportBtn.title = 'Export .md';
+      exportBtn.setAttribute('aria-label', 'Export .md');
+      exportBtn.href = `/api/chat/sessions/${encodeURIComponent(r.session_id)}/export`;
+      exportBtn.download = '';
+      exportBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4"/></svg>';
+      exportBtn.addEventListener('click', e => e.stopPropagation());
+
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'recent-act-btn danger';
@@ -1528,6 +1537,7 @@ async function loadSidebarRecentChats(queryOverride) {
           row.classList.remove('confirming');
           actions.innerHTML = '';
           actions.appendChild(renameBtn);
+          actions.appendChild(exportBtn);
           actions.appendChild(delBtn);
         }, 4000);
 
@@ -1537,6 +1547,7 @@ async function loadSidebarRecentChats(queryOverride) {
           row.classList.remove('confirming');
           actions.innerHTML = '';
           actions.appendChild(renameBtn);
+          actions.appendChild(exportBtn);
           actions.appendChild(delBtn);
         });
 
@@ -1561,6 +1572,7 @@ async function loadSidebarRecentChats(queryOverride) {
       });
 
       actions.appendChild(renameBtn);
+      actions.appendChild(exportBtn);
       actions.appendChild(delBtn);
       row.appendChild(titleBtn);
       row.appendChild(actions);
