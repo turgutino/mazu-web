@@ -255,8 +255,14 @@ def test_destructive_tool_call_blocks_on_confirm_and_resumes_on_approval(project
     confirm_event, _ = _wait_for(session.outbox, "confirm_request")
     assert confirm_event["tool_name"] == "run_shell"
 
-    res = client.post(f"/api/chat/{session_id}/confirm", json={"approved": False})
+    url = f"/api/chat/{session_id}/confirm"
+    # A stale card cannot approve the current request. A late answer from a
+    # second tab must not queue a decision for a future tool.
+    assert client.post(url, json={"approved": True, "request_id": "old"}).status_code == 409
+    res = client.post(url, json={"approved": False})
     assert res.status_code == 200
+    duplicate = {"approved": True, "request_id": confirm_event["request_id"]}
+    assert client.post(url, json=duplicate).status_code == 409
 
     _wait_for(session.outbox, "turn_done")
     assert calls["n"] == 2  # declined, but the loop continued with the tool_result

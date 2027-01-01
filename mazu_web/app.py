@@ -706,8 +706,9 @@ def create_app(
         session = chat_sessions.get(session_id)
         if session is None:
             return jsonify({"error": "unknown session"}), 404
-        approved = bool((request.get_json(silent=True) or {}).get("approved", False))
-        session.answer_confirm(approved)
+        body = request.get_json(silent=True) or {}
+        if not session.answer_confirm(body.get("approved") is True, body.get("request_id")):
+            return jsonify({"error": "confirmation no longer pending"}), 409
         return jsonify({"ok": True})
 
     @app.post("/api/chat/<session_id>/auto_approve")
@@ -885,7 +886,14 @@ def create_app(
         session = chat_sessions.get(session_id)
         if session is None:
             return jsonify({"error": "unknown session"}), 404
-        return Response(_sse_stream(session.outbox, end_type="closed"), mimetype="text/event-stream")
+        # EventSource keeps the original URL on reconnect, so the header wins.
+        raw = request.headers.get("Last-Event-ID", request.args.get("since"))
+        if raw is not None and (len(raw) > 20 or not raw.isascii() or not raw.isdecimal()):
+            return jsonify({"error": "invalid event cursor"}), 400
+        stream = session.outbox.subscribe(int(raw) if raw is not None else None)
+        if stream is None:
+            return "", 204
+        return Response(stream, mimetype="text/event-stream", headers={"Cache-Control": "no-store"})
 
     # -- run (autonomous) / explore -- share one stdout-capture slot ----------
 

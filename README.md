@@ -65,11 +65,25 @@ Even on localhost, a web page open in your browser can try to reach a local serv
 
 The terminal's own limits apply inside the browser too: the shell denylist is not a sandbox, `--shell-allowlist` only checks how a command starts, and in the Run tab `allow_shell` skips confirmation for shell commands and saved skills. See the core [SECURITY.md](https://github.com/turgutino/Mazu/blob/main/SECURITY.md).
 
+## Reconnecting to a chat
+
+Two tabs can follow the same live chat. The server keeps the last 500 events in memory per session. A fresh page loads saved messages and picks up the current turn. On a network interruption the browser sends `Last-Event-ID` and only receives later events.
+
+For your own reader, use `GET /api/chat/<id>/events?since=42` to resume after event 42. The header takes precedence over the query parameter. If the cursor falls outside the retained window, `replay_gap` tells the reader to close its stream and check saved messages. Close the EventSource on `closed` as well. Only saved history survives a server restart.
+
 ## Development
 
 ```bash
 pip install -e ".[dev]"
 pytest
+```
+
+To run the optional two-tab test, install Playwright and one or more browsers:
+
+```bash
+pip install playwright
+playwright install chromium
+pytest -q tests/test_chat_browser.py
 ```
 
 ## License
