@@ -30,6 +30,8 @@ from mazu.tools.mission_tools import collect_delivery_summary, load_mission_stat
 from mazu.tools.shell import denylist_reason, is_allowed_by_shell_allowlist
 from mazu.usage.store import UsageStore
 
+from mazu_web.chat_events import ChatEvents
+
 
 def save_chat_usage_note(db_path: Path, session_id: str, assistant_index: int, note: str) -> None:
     """Persists the rendered per-turn [usage] line and its UTC timestamp in
@@ -232,7 +234,7 @@ def _summarize_tool_call(name: str, inp: dict) -> str:
 class ChatSession:
     """The web equivalent of mazu/agent/loop.py's run_chat_loop -- same turn logic
     (build_system_prompt once, run_turn_stream per round, the same tool-execution and
-    destructive-tool-confirmation rules), but driven by two queues instead of
+    destructive-tool-confirmation rules), but driven by an inbox and a replay buffer instead of
     input()/print() so it can run in a background thread while an HTTP server streams
     its output over SSE. Mirrors _run_until_done closely enough on purpose: this must
     stay behaviorally identical to `mazu chat`, just with a different I/O surface.
@@ -285,7 +287,9 @@ class ChatSession:
         # Items are {"text": str, "images": list[dict]} dicts, except the one bare
         # "__mazu_web_close__" string close() puts to signal shutdown -- see send().
         self.inbox: "queue.Queue[dict | str]" = queue.Queue()
-        self.outbox: "queue.Queue[dict]" = queue.Queue()
+        self.outbox = ChatEvents()
+        self._confirm_lock = threading.Lock()
+        self._pending_confirm: str | None = None
         self._confirm_response: "queue.Queue[bool]" = queue.Queue()
         self._stop_requested = threading.Event()
 
@@ -313,8 +317,28 @@ class ChatSession:
         # confusing error several turns deep in a provider SDK call.
         self.inbox.put({"text": user_input, "images": images or [], "files": files or []})
 
-    def answer_confirm(self, approved: bool) -> None:
-        self._confirm_response.put(approved)
+    def _ask_confirm(self, tool_name, tool_input) -> bool:
+        with self._confirm_lock:
+            if self._stop_requested.is_set():
+                return False
+            self._pending_confirm = uuid.uuid4().hex
+            self.outbox.put({
+                "type": "confirm_request", "tool_name": tool_name,
+                "tool_input": tool_input, "request_id": self._pending_confirm,
+            })
+        return self._confirm_response.get()
+
+    def answer_confirm(self, approved: bool, request_id: str | None = None) -> bool:
+        # Two tabs may be looking at the same prompt. Only the first answer
+        # can reach the worker, and an old prompt cannot approve the next tool.
+        with self._confirm_lock:
+            pending = self._pending_confirm
+            if pending is None or (request_id is not None and request_id != pending):
+                return False
+            self._pending_confirm = None
+            self.outbox.put({"type": "confirm_resolved", "request_id": pending})
+            self._confirm_response.put(approved)
+            return True
 
     def set_auto_approve(self, enabled: bool) -> None:
         self.auto_approve = enabled
@@ -328,10 +352,7 @@ class ChatSession:
     def stop_turn(self) -> None:
         """Signals the active turn to stop cleanly between rounds/tools."""
         self._stop_requested.set()
-        try:
-            self._confirm_response.put_nowait(False)
-        except queue.Full:
-            pass
+        self.answer_confirm(False)
 
     def set_max_cost(self, max_cost: float | None) -> None:
         if max_cost is not None and not self.cost_trackable:
@@ -1017,10 +1038,7 @@ class ChatSession:
                         "text": f"ran {tool.name} without confirmation (auto mode is on)",
                     })
                 else:
-                    self.outbox.put({
-                        "type": "confirm_request", "tool_name": tool.name, "tool_input": block["input"],
-                    })
-                    approved = self._confirm_response.get()
+                    approved = self._ask_confirm(tool.name, block["input"])
                     if not approved:
                         record_action(
                             self.action_log_store, self.session_id, "chat", tool.name, block["input"],

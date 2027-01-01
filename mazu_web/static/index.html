@@ -780,6 +780,7 @@ $('#theme-toggle').addEventListener('click', () => {
 const LANG_STORAGE_KEY = 'mazuLang';
 const TRANSLATIONS = {
   en: {
+    chat_replay_gap: 'Some live updates are missing. Reopen this chat to see saved messages.',
     sidebar_sub: 'web control',
     nav_group_workspace: 'Workspace', nav_group_state: 'Memory & State', nav_group_activity: 'Activity', nav_group_settings: 'Settings',
     sidebar_recent: 'Recent chats', drawer_toggle: 'Context', drawer_view_all: 'View all',
@@ -968,6 +969,7 @@ const TRANSLATIONS = {
     explore_alert_enter_models: 'Add at least one model, or check Auto-models.',
   },
   az: {
+    chat_replay_gap: 'Bəzi yeniləmələr çatışmır. Yadda saxlanmış mesajları görmək üçün söhbəti yenidən açın.',
     sidebar_sub: 'veb idarəetmə',
     nav_group_workspace: 'İş sahəsi', nav_group_state: 'Yaddaş və Vəziyyət', nav_group_activity: 'Fəaliyyət', nav_group_settings: 'Tənzimləmələr',
     sidebar_recent: 'Son söhbətlər', drawer_toggle: 'Kontekst', drawer_view_all: 'Hamısı',
@@ -1141,6 +1143,7 @@ const TRANSLATIONS = {
     explore_alert_enter_models: 'Modelləri yazın, ya da Avtomatik-modelləri işarələyin.',
   },
   zh: {
+    chat_replay_gap: '\u90e8\u5206\u5b9e\u65f6\u66f4\u65b0\u5df2\u4e22\u5931\u3002\u8bf7\u91cd\u65b0\u6253\u5f00\u6b64\u5bf9\u8bdd\uff0c\u67e5\u770b\u5df2\u4fdd\u5b58\u7684\u6d88\u606f\u3002',
     sidebar_sub: '网页控制台',
     nav_group_workspace: '工作区', nav_group_state: '记忆与状态', nav_group_activity: '活动记录', nav_group_settings: '设置',
     sidebar_recent: '最近对话', drawer_toggle: '上下文', drawer_view_all: '查看全部',
@@ -2722,11 +2725,13 @@ function _renderDiffLines(oldStr, newStr) {
   return {html, added: newLines.length, removed: oldLines.length};
 }
 
-function appendConfirm(toolName, toolInput) {
+function appendConfirm(toolName, toolInput, requestId) {
+  const sid = sessionId;
   const log = $('#chat-log');
   const inp = toolInput || {};
   const card = document.createElement('div');
   card.className = 'confirm-card';
+  card.dataset.requestId = requestId;
 
   let bodyHtml = '';
   if (toolName === 'edit_file' && inp.path) {
@@ -2787,8 +2792,8 @@ function appendConfirm(toolName, toolInput) {
   approve.className = 'btn small'; approve.textContent = t('btn_run_it');
   const deny = document.createElement('button');
   deny.className = 'btn small ghost'; deny.textContent = t('btn_decline');
-  approve.onclick = () => { respondConfirm(true); card.remove(); };
-  deny.onclick = () => { respondConfirm(false); card.remove(); };
+  approve.onclick = () => { respondConfirm(sid, requestId, true); card.remove(); };
+  deny.onclick = () => { respondConfirm(sid, requestId, false); card.remove(); };
   btns.appendChild(approve); btns.appendChild(deny);
   log.appendChild(card);
   log.scrollTop = log.scrollHeight;
@@ -2877,10 +2882,10 @@ function attachUndoButton(checkpointId) {
   else footer.appendChild(btn);
 }
 
-async function respondConfirm(approved) {
-  await fetch(`/api/chat/${sessionId}/confirm`, {
+async function respondConfirm(sid, requestId, approved) {
+  await fetch(`/api/chat/${sid}/confirm`, {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({approved}),
+    body: JSON.stringify({approved, request_id: requestId}),
   });
 }
 
@@ -3094,7 +3099,13 @@ async function startSession(resumeId) {
   chatEventSource = new EventSource(`/api/chat/${sessionId}/events`);
   chatEventSource.onmessage = (e) => {
     const event = JSON.parse(e.data);
-    if (event.type === 'delta') {
+    if (event.type === 'closed' || event.type === 'replay_gap') {
+      e.currentTarget.close();
+    }
+    if (e.currentTarget !== chatEventSource) return;
+    if (event.type === 'replay_gap') {
+      appendMsg('system', t('chat_replay_gap'));
+    } else if (event.type === 'delta') {
       if (!currentAssistantEl) currentAssistantEl = appendMsg('assistant', '');
       setAssistantContent(currentAssistantEl, (currentAssistantEl.dataset.rawText || '') + event.text);
       $('#chat-log').scrollTop = $('#chat-log').scrollHeight;
@@ -3155,7 +3166,11 @@ async function startSession(resumeId) {
       finishToolStep(event.id, event.ok, event.preview);
     } else if (event.type === 'confirm_request') {
       currentAssistantEl = null;
-      appendConfirm(event.tool_name, event.tool_input);
+      appendConfirm(event.tool_name, event.tool_input, event.request_id);
+    } else if (event.type === 'confirm_resolved') {
+      for (const card of $$('#chat-log .confirm-card')) {
+        if (card.dataset.requestId === event.request_id) card.remove();
+      }
     } else if (event.type === 'error') {
       currentAssistantEl = null;
       setTurnBusy(false);
