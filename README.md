@@ -1,8 +1,10 @@
 # mazu-web
 
+[![PyPI](https://img.shields.io/pypi/v/mazu-web)](https://pypi.org/project/mazu-web/) [![CI](https://github.com/turgutino/mazu-web/actions/workflows/ci.yml/badge.svg)](https://github.com/turgutino/mazu-web/actions/workflows/ci.yml) [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-teal)](https://turgutino.github.io/Mazu/) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/turgutino/mazu-web/blob/main/LICENSE) [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](https://github.com/turgutino/mazu-web/blob/main/pyproject.toml) [![GitHub stars](https://img.shields.io/github/stars/turgutino/mazu-web?style=social)](https://github.com/turgutino/mazu-web/stargazers)
+
 A local browser UI for [Mazu](https://github.com/turgutino/Mazu) -- the core coding-agent CLI stays terminal-first and dependency-light; this is a separate, optional companion for people who'd rather work in a browser tab.
 
-Ships as its own package (`mazu-web`, console script `mazu-web`) so Mazu's core install never pulls in a web framework just to run `mazu chat` in a terminal. Depends on `mazu[documents]>=0.26.0`; 165+ tests.
+Ships as its own package (`mazu-web`, console script `mazu-web`) so Mazu's core install never pulls in a web framework just to run `mazu chat` in a terminal. Depends on `mazu[documents]>=0.26.0`; 175+ tests.
 
 ## What it does
 
