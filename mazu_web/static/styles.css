@@ -2896,7 +2896,8 @@ details.clean-disclosure .disclosure-body { padding: 16px 18px; }
   color: var(--text-strong);
 }
 
-.msg.chat-search-hidden {
+.msg.chat-search-hidden,
+.msg-footer.chat-search-hidden {
   display: none !important;
 }
 

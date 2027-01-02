@@ -7,7 +7,7 @@ from threading import Condition
 
 
 class ChatEvents:
-    def __init__(self, capacity: int = 500):
+    def __init__(self, capacity: int = 4000):
         self._changed = Condition()
         self._events = deque(maxlen=capacity)
         self._head = 0
@@ -21,7 +21,7 @@ class ChatEvents:
                 return
             self._head += 1
             self._events.append(event)
-            if event["type"] == "turn_done":
+            if event["type"] in ("turn_done", "error", "cost_limit"):
                 # On a page reload the transcript already contains finished turns.
                 self._turn_start = self._head
             self._closed = event["type"] == "closed"
@@ -49,7 +49,8 @@ class ChatEvents:
     def subscribe(self, after: int | None):
         with self._changed:
             if after is None:
-                after = self._turn_start
+                oldest = self._head - len(self._events)
+                after = max(self._turn_start, oldest)
             if self._closed and after == self._head:
                 return None
         return self._stream(after)

@@ -389,6 +389,7 @@ class ChatSession:
 
     def close(self) -> None:
         self._closed = True
+        self.stop_turn()
         self.inbox.put("__mazu_web_close__")
 
     def join(self, timeout: float | None = None) -> None:
@@ -472,27 +473,44 @@ class ChatSession:
                 if self.cost_limit_reached:
                     return
         finally:
-            finalize_session(
-                self.memory_store, self.session_id, self.messages,
-                model=self.model, usage_store=self.usage_store,
-                skip_extraction=self.cost_limit_reached,
-            )
-            summary = self.usage_store.summary(session_id=self.session_id)
-            self.total_cost = summary["total_cost"]
-            if summary["total_calls"]:
-                cost = f"~${summary['total_cost']:.4f}"
-                qualifier = " (lower bound; some model prices are unknown)" if summary["has_unpriced_calls"] else ""
-                self.outbox.put({
-                    "type": "session_usage",
-                    "text": f"final session total, including memory and compaction: {cost}{qualifier}",
-                    "total_cost": summary["total_cost"],
-                    "total_calls": summary["total_calls"],
-                    "has_unpriced_calls": summary["has_unpriced_calls"],
-                })
-            self.global_memory_store.close()
-            self.usage_store.close()
-            self.action_log_store.close()
-            self.chat_store.close()
+            try:
+                finalize_session(
+                    self.memory_store, self.session_id, self.messages,
+                    model=self.model, usage_store=self.usage_store,
+                    skip_extraction=self.cost_limit_reached,
+                )
+            except Exception:
+                pass
+            try:
+                summary = self.usage_store.summary(session_id=self.session_id)
+                self.total_cost = summary["total_cost"]
+                if summary["total_calls"]:
+                    cost = f"~${summary['total_cost']:.4f}"
+                    qualifier = (
+                        " (lower bound; some model prices are unknown)"
+                        if summary["has_unpriced_calls"]
+                        else ""
+                    )
+                    self.outbox.put({
+                        "type": "session_usage",
+                        "text": f"final session total, including memory and compaction: {cost}{qualifier}",
+                        "total_cost": summary["total_cost"],
+                        "total_calls": summary["total_calls"],
+                        "has_unpriced_calls": summary["has_unpriced_calls"],
+                    })
+            except Exception:
+                pass
+            for store in (
+                self.global_memory_store,
+                self.usage_store,
+                self.action_log_store,
+                self.chat_store,
+            ):
+                if store is not None:
+                    try:
+                        store.close()
+                    except Exception:
+                        pass
             self.outbox.put({"type": "closed"})
 
     def _handle_message(

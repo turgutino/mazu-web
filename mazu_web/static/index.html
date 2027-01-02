@@ -823,6 +823,10 @@ document.addEventListener('click', async (e) => {
     const idx = wrap.dataset.codeIdx || '0';
     if (msgEl) {
       if (msgEl._copiedCodeTimer) clearTimeout(msgEl._copiedCodeTimer);
+      if (msgEl._copiedCodeState && msgEl._copiedCodeState.idx !== idx) {
+        const prevBtn = msgEl.querySelector(`.code-block-wrap[data-code-idx="${msgEl._copiedCodeState.idx}"] .code-copy-btn`);
+        _applyCodeCopyState(prevBtn, false);
+      }
       msgEl._copiedCodeState = {idx, until: Date.now() + 1500};
       msgEl._copiedCodeTimer = setTimeout(() => {
         msgEl._copiedCodeState = null;
@@ -1720,6 +1724,10 @@ syncChatEmptyState();
       const content = (message.dataset.rawText || message.textContent || '').toLowerCase();
       const matched = !query || content.includes(query);
       message.classList.toggle('chat-search-hidden', !matched);
+      const nextEl = message.nextElementSibling;
+      if (nextEl && nextEl.classList.contains('msg-footer')) {
+        nextEl.classList.toggle('chat-search-hidden', !matched);
+      }
       if (query && matched) matches++;
     });
 
@@ -1760,7 +1768,9 @@ syncChatEmptyState();
     input.focus();
   });
 
-  new MutationObserver(filterMessages).observe(log, {
+  new MutationObserver(() => {
+    if (!panel.hidden && input.value.trim()) filterMessages();
+  }).observe(log, {
     childList: true,
     subtree: true,
     characterData: true

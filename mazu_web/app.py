@@ -197,7 +197,6 @@ def create_app(
     someone who deliberately serves mazu-web on a non-loopback address.
     """
     allowed_hostnames = _LOOPBACK_HOSTNAMES | {h.strip().lower() for h in (allowed_hosts or []) if h.strip()}
-    import os
 
     from flask import Flask, Response, jsonify, request, send_from_directory
     from werkzeug.utils import secure_filename
@@ -548,12 +547,19 @@ def create_app(
             return jsonify({"error": max_cost_err}), 400
         if resume_session_id:
             existing = chat_sessions.get(resume_session_id)
-            if existing is not None:
+            if (
+                existing is not None
+                and not existing._closed
+                and existing._thread.is_alive()
+                and existing.root == project["root"]
+            ):
                 return jsonify({
                     "session_id": existing.session_id, "model": existing.resolved_model, "reconnected": True,
                     "auto_approve": existing.auto_approve, "plan_mode": existing.plan_mode,
                     "auto_verify": existing.auto_verify, "max_cost": existing.max_cost,
                 })
+            if existing is not None:
+                chat_sessions.pop(resume_session_id, None)
             chat_store = ChatStore(_chat_db_path())
             resumed_messages = chat_store.get_messages(resume_session_id)
             stored_session = chat_store.get_session(resume_session_id)
@@ -837,9 +843,16 @@ def create_app(
             goals = [body["goal"]]
         if not isinstance(goals, list) or not [g for g in goals if str(g).strip()]:
             return jsonify({"error": "provide at least one non-empty goal"}), 400
-        max_steps = int(body.get("max_steps", 15))
-        max_cost = body.get("max_cost")
-        max_cost = float(max_cost) if max_cost not in (None, "") else None
+        try:
+            raw_steps = body.get("max_steps", 15)
+            max_steps = 15 if raw_steps in (None, "") else int(raw_steps)
+            if max_steps < 1:
+                return jsonify({"error": "max_steps must be >= 1"}), 400
+        except (TypeError, ValueError):
+            return jsonify({"error": "max_steps must be a positive integer"}), 400
+        max_cost, max_cost_err = _parse_max_cost(body.get("max_cost"))
+        if max_cost_err is not None:
+            return jsonify({"error": max_cost_err}), 400
         verify = bool(body.get("verify", True))
         rollback_on_fail = bool(body.get("rollback_on_fail", False))
         store = MissionQueueStore(project["root"] / ".mazu" / "mission_queue.db")

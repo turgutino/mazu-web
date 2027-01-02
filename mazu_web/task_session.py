@@ -40,16 +40,21 @@ class _QueueWriter(io.TextIOBase):
     def __init__(self, outbox: "queue.Queue[dict]") -> None:
         self._outbox = outbox
         self._buf = ""
+        self._lock = threading.Lock()
 
     def write(self, text: str) -> int:
-        self._buf += text
-        while "\n" in self._buf:
-            line, self._buf = self._buf.split("\n", 1)
-            self._outbox.put({"type": "log", "text": line})
+        with self._lock:
+            self._buf += text
+            while "\n" in self._buf:
+                line, self._buf = self._buf.split("\n", 1)
+                self._outbox.put({"type": "log", "text": line})
         return len(text)
 
     def flush(self) -> None:
-        pass
+        with self._lock:
+            if self._buf:
+                self._outbox.put({"type": "log", "text": self._buf})
+                self._buf = ""
 
 
 class RunSession:
@@ -109,12 +114,13 @@ class RunSession:
         max_cost, shell_allowlist, dry_run, resume_run_id, from_checkpoint_id, branch_name,
         auto_commit_baseline, verify_command=None, rollback_on_fail=False,
     ) -> None:
-        load_config()  # see ChatSession._run's comment on why this matters here
         writer = _QueueWriter(self.outbox)
-        checkpoint_kwargs = {"retention": keep_checkpoints} if keep_checkpoints is not None else {}
-        checkpoint_manager = CheckpointManager(root, **checkpoint_kwargs)
-        run_store = RunStore(root / ".mazu" / "runs.db")
+        run_store = None
         try:
+            load_config()  # see ChatSession._run's comment on why this matters here
+            checkpoint_kwargs = {"retention": keep_checkpoints} if keep_checkpoints is not None else {}
+            checkpoint_manager = CheckpointManager(root, **checkpoint_kwargs)
+            run_store = RunStore(root / ".mazu" / "runs.db")
             with contextlib.redirect_stdout(writer):
                 resume_messages = None
                 origin_checkpoint_id = None
@@ -193,7 +199,8 @@ class RunSession:
             self.outbox.put({"type": "log", "text": f"[error] {e}"})
         finally:
             writer.flush()
-            run_store.close()
+            if run_store is not None:
+                run_store.close()
             self.outbox.put({"type": "done"})
             STDOUT_CAPTURE_LOCK.release()
 
@@ -230,10 +237,10 @@ class ExploreSession:
         self._thread.join(timeout=timeout)
 
     def _run(self, root, task, models, test_command, max_cost, max_steps, from_checkpoint_id) -> None:
-        load_config()  # see ChatSession._run's comment on why this matters here
-        checkpoint_manager = CheckpointManager(root)
         writer = _QueueWriter(self.outbox)
         try:
+            load_config()  # see ChatSession._run's comment on why this matters here
+            checkpoint_manager = CheckpointManager(root)
             with contextlib.redirect_stdout(writer):
                 results = run_explore(
                     task, models=models, root=root, checkpoint_manager=checkpoint_manager,
@@ -278,17 +285,17 @@ class CouncilSession:
         self._thread.join(timeout=timeout)
 
     def _run(self, root, question, models, lead_model, max_cost) -> None:
-        load_config()  # see ChatSession._run's comment on why this matters here
-        session_id = str(uuid.uuid4())
-        memory_store = MemoryStore(root / ".mazu" / "memory.db")
-        global_memory_store = MemoryStore(Path.home() / ".mazu" / "global_memory.db")
-        skill_manager = SkillManager(root)
-        usage_store = UsageStore(Path.home() / ".mazu" / "usage.db")
-        action_log_store = ActionLogStore(root / ".mazu" / "action_log.db")
-        registry = build_registry(root, memory_store, global_memory_store, skill_manager, session_id)
-
         writer = _QueueWriter(self.outbox)
+        memory_store = global_memory_store = usage_store = action_log_store = None
         try:
+            load_config()  # see ChatSession._run's comment on why this matters here
+            session_id = str(uuid.uuid4())
+            memory_store = MemoryStore(root / ".mazu" / "memory.db")
+            global_memory_store = MemoryStore(Path.home() / ".mazu" / "global_memory.db")
+            skill_manager = SkillManager(root)
+            usage_store = UsageStore(Path.home() / ".mazu" / "usage.db")
+            action_log_store = ActionLogStore(root / ".mazu" / "action_log.db")
+            registry = build_registry(root, memory_store, global_memory_store, skill_manager, session_id)
             with contextlib.redirect_stdout(writer):
                 answer = run_council(
                     question, models=models, lead_model=lead_model, full_registry=registry,
@@ -304,10 +311,12 @@ class CouncilSession:
             self.outbox.put({"type": "log", "text": f"[error] {e}"})
         finally:
             writer.flush()
-            memory_store.close()
-            global_memory_store.close()
-            usage_store.close()
-            action_log_store.close()
+            for store in (memory_store, global_memory_store, usage_store, action_log_store):
+                if store is not None:
+                    try:
+                        store.close()
+                    except Exception:
+                        pass
             self.outbox.put({"type": "done"})
             STDOUT_CAPTURE_LOCK.release()
 
@@ -344,11 +353,11 @@ class CuratorSession:
         self._thread.join(timeout=timeout)
 
     def _run(self, root, areas, full, dry_run, max_cost, max_rounds) -> None:
-        load_config()  # see ChatSession._run's comment on why this matters here -- does NOT
-        # touch curator_api_key (mazu.curator.config reads that independently, see
-        # mazu/curator/config.py), only the main provider keys this call path has always injected.
         writer = _QueueWriter(self.outbox)
         try:
+            load_config()  # see ChatSession._run's comment on why this matters here -- does NOT
+            # touch curator_api_key (mazu.curator.config reads that independently, see
+            # mazu/curator/config.py), only the main provider keys this call path has always injected.
             with contextlib.redirect_stdout(writer):
                 self.summary = run_curator(
                     root, areas=areas, full=full, dry_run=dry_run,
