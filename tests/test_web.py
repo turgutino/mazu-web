@@ -448,3 +448,22 @@ def test_chat_export_sanitizes_filename(project):
     )
     assert response.status_code == 200
     assert response.headers["Content-Disposition"] == 'attachment; filename="mazu-chat-bad_name.md"'
+
+
+def test_static_assets_include_fenced_code_block_copy_controls(project):
+    client = create_app(project, None, None).test_client()
+    html_res = client.get("/")
+    assert html_res.status_code == 200
+    html = html_res.get_data(as_text=True)
+    assert "code-block-wrap" in html
+    assert "code-copy-btn" in html
+    assert "pre > code" in html
+    assert "navigator.clipboard.writeText(codeEl.textContent || '')" in html
+
+    css_res = client.get("/static/styles.css")
+    assert css_res.status_code == 200
+    css = css_res.get_data(as_text=True)
+    assert ".msg.assistant .code-copy-btn" in css
+    assert ".msg.assistant .code-copy-btn:focus-visible" in css
+    assert ".msg.assistant .code-copy-btn.copied" in css
+

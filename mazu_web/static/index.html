@@ -719,13 +719,23 @@
 const $ = (sel, root) => (root || document).querySelector(sel);
 const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ICON_COPY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const ICON_CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
 
 function renderMarkdown(raw) {
   const src = String(raw || '').replace(/\r\n/g, '\n');
   const codeBlocks = [];
   let text = src.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
     const idx = codeBlocks.length;
-    codeBlocks.push(`<pre><code>${esc(code.replace(/\n$/, ''))}</code></pre>`);
+    const langAttr = lang ? ` data-lang="${esc(lang)}"` : '';
+    codeBlocks.push(
+      `<div class="code-block-wrap" data-code-idx="${idx}">` +
+      `<button type="button" class="code-copy-btn" aria-label="Copy code" title="Copy code">` +
+      `${ICON_COPY}<span class="code-copy-label">Copy</span>` +
+      `</button>` +
+      `<pre${langAttr}><code>${esc(code.replace(/\n$/, ''))}</code></pre>` +
+      `</div>`
+    );
     return `\u0000CODEBLOCK_${idx}\u0000`;
   });
   const inlineCodes = [];
@@ -771,10 +781,47 @@ function renderMarkdown(raw) {
   return out.join('').replace(/\u0000CODEBLOCK_(\d+)\u0000/g, (_, i) => codeBlocks[Number(i)]);
 }
 
+function _applyCodeCopyState(btn, copied) {
+  if (!btn) return;
+  btn.classList.toggle('copied', copied);
+  btn.innerHTML = copied
+    ? `${ICON_CHECK}<span class="code-copy-label">Copied</span>`
+    : `${ICON_COPY}<span class="code-copy-label">Copy</span>`;
+}
+
 function setAssistantContent(el, rawText) {
   el.dataset.rawText = rawText || '';
   el.innerHTML = renderMarkdown(rawText || '');
+  if (el._copiedCodeState && el._copiedCodeState.until > Date.now()) {
+    const activeWrap = el.querySelector(`.code-block-wrap[data-code-idx="${el._copiedCodeState.idx}"]`);
+    if (activeWrap) _applyCodeCopyState(activeWrap.querySelector('.code-copy-btn'), true);
+  }
 }
+
+document.addEventListener('click', async (e) => {
+  const btn = e.target && e.target.closest ? e.target.closest('.code-copy-btn') : null;
+  if (!btn) return;
+  const wrap = btn.closest('.code-block-wrap');
+  const codeEl = wrap ? wrap.querySelector('pre > code') : null;
+  if (!codeEl) return;
+  try {
+    await navigator.clipboard.writeText(codeEl.textContent || '');
+    const msgEl = wrap.closest('.msg.assistant');
+    const idx = wrap.dataset.codeIdx || '0';
+    if (msgEl) {
+      if (msgEl._copiedCodeTimer) clearTimeout(msgEl._copiedCodeTimer);
+      msgEl._copiedCodeState = {idx, until: Date.now() + 1500};
+      msgEl._copiedCodeTimer = setTimeout(() => {
+        msgEl._copiedCodeState = null;
+        const liveBtn = msgEl.querySelector(`.code-block-wrap[data-code-idx="${idx}"] .code-copy-btn`);
+        _applyCodeCopyState(liveBtn, false);
+      }, 1500);
+    } else {
+      setTimeout(() => _applyCodeCopyState(btn, false), 1500);
+    }
+    _applyCodeCopyState(btn, true);
+  } catch (err) {}
+});
 const fmtCost = (n) => `$${(n || 0).toFixed(4)}`;
 
 // -- theme (dark/light) --------------------------------------------------
@@ -2978,8 +3025,6 @@ function _saveUsageLine(sid, assistantIdx, line) {
   } catch (e) {}
 }
 
-const ICON_COPY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
-const ICON_CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
 const ICON_RETRY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>';
 
 function _fmtTime(isoStr) {
