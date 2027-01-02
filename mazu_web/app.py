@@ -6,6 +6,7 @@ import queue
 import string
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from mazu.action_log.store import ActionLogStore
@@ -199,6 +200,7 @@ def create_app(
     import os
 
     from flask import Flask, Response, jsonify, request, send_from_directory
+    from werkzeug.utils import secure_filename
 
     # Read by mazu.agent.prompts._network_privacy_paragraph() so the system prompt
     # correctly describes itself as running through a local server (this one) rather
@@ -627,6 +629,45 @@ def create_app(
             messages = chat_store.get_messages(session_id)
         chat_store.close()
         return jsonify(messages)
+
+    @app.get("/api/chat/sessions/<session_id>/export")
+    def export_chat_session(session_id: str):
+        db_path = _chat_db_path()
+        if not db_path.exists():
+            return jsonify({"error": "session not found"}), 404
+        chat_store = ChatStore(db_path)
+        try:
+            session = chat_store.get_session(session_id)
+            if session is None:
+                return jsonify({"error": "session not found"}), 404
+            messages = chat_store.get_messages(session_id)
+        finally:
+            chat_store.close()
+
+        title = " ".join((session["title"] or session_id).split()) or "Chat session"
+        parts = [f"# {title}", f"Exported: {datetime.now(timezone.utc).isoformat()}"]
+        for message in messages:
+            role, content = message["role"], message["content"]
+            if role not in ("user", "assistant"):
+                continue
+            # Match chat history's visible text. Do not serialize tool results,
+            # internal reasoning, or raw image attachments into a shareable file.
+            if isinstance(content, list):
+                content = "".join(
+                    block["text"] for block in content
+                    if isinstance(block, dict)
+                    and block.get("type") == "text"
+                    and isinstance(block.get("text"), str)
+                )
+            if not isinstance(content, str) or not content:
+                continue
+            parts.append(f"## {role.capitalize()}\n\n{content}")
+        filename = secure_filename(session_id)[:100] or "session"
+        response = Response("\n\n".join(parts) + "\n", content_type="text/markdown; charset=utf-8")
+        response.headers["Content-Disposition"] = f'attachment; filename="mazu-chat-{filename}.md"'
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
 
     @app.get("/api/chat/sessions/<session_id>/usage-notes")
     def get_chat_session_usage_notes(session_id: str):
