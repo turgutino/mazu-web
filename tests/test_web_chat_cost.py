@@ -22,7 +22,7 @@ def project(tmp_path, monkeypatch):
     subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
     (tmp_path / ".mazu").mkdir(exist_ok=True)
     (tmp_path / "app.py").write_text("print('hello')\n")
-    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "add", "app.py"], cwd=tmp_path, check=True, capture_output=True)
     subprocess.run(["git", "commit", "-m", "init"], cwd=tmp_path, check=True, capture_output=True)
     return tmp_path
 
@@ -158,8 +158,10 @@ def test_chat_max_cost_endpoint_updates_live_session(project, monkeypatch):
     assert cleared.status_code == 200
     assert cleared.get_json()["max_cost"] is None
 
-    # Clean up live background thread.
+    # Clean up live background thread and wait for shutdown before next test's HOME changes.
+    live_session = app.sessions[sid]
     client.delete(f"/api/chat/sessions/{sid}")
+    live_session.join(timeout=10)
 
 
 def test_chat_switching_to_unpriced_model_warns_when_max_cost_is_active(project, monkeypatch):
