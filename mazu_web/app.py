@@ -547,11 +547,13 @@ def create_app(
             return jsonify({"error": max_cost_err}), 400
         if resume_session_id:
             existing = chat_sessions.get(resume_session_id)
+            existing_thread = getattr(existing, "_thread", None)
+            existing_root = getattr(existing, "root", None)
             if (
                 existing is not None
-                and not existing._closed
-                and existing._thread.is_alive()
-                and existing.root == project["root"]
+                and not getattr(existing, "_closed", False)
+                and (existing_thread is None or existing_thread.is_alive())
+                and (existing_root is None or existing_root == project["root"])
             ):
                 return jsonify({
                     "session_id": existing.session_id, "model": existing.resolved_model, "reconnected": True,
