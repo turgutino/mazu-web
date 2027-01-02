@@ -91,8 +91,21 @@
   <!-- CHAT -->
   <section id="tab-chat" class="tab active chat-empty">
     <div id="chat-toolbar">
-      <button class="btn ghost small" id="chat-new-btn" data-i18n="chat_new" style="display:none;">+ New chat</button>
-    </div>
+  <button class="btn ghost small" id="chat-new-btn" data-i18n="chat_new" style="display:none;">+ New chat</button>
+  <div id="chat-message-search" class="chat-message-search" hidden>
+    <input
+      id="chat-message-search-input"
+      type="search"
+      placeholder="Search messages..."
+      aria-label="Search messages"
+    >
+    <span id="chat-message-search-count" aria-live="polite"></span>
+    <button type="button" id="chat-message-search-clear" aria-label="Clear message search">×</button>
+  </div>
+  <button type="button" class="btn ghost small" id="chat-message-search-toggle" aria-label="Search messages" title="Search messages">
+    Search
+  </button>
+</div>
     <div id="chat-empty-hero">
       <h2 data-i18n="chat_hero_title">What are we working on?</h2>
       <p data-i18n="chat_hero_sub">Local memory, checkpoints, and controlled execution for your repository.</p>
@@ -1686,6 +1699,73 @@ function syncChatEmptyState() {
 }
 new MutationObserver(syncChatEmptyState).observe($('#chat-log'), {childList: true});
 syncChatEmptyState();
+
+// In-chat message search
+(() => {
+  const toggle = $('#chat-message-search-toggle');
+  const panel = $('#chat-message-search');
+  const input = $('#chat-message-search-input');
+  const count = $('#chat-message-search-count');
+  const clear = $('#chat-message-search-clear');
+  const log = $('#chat-log');
+
+  if (!toggle || !panel || !input || !count || !clear || !log) return;
+
+  function filterMessages() {
+    const query = input.value.trim().toLowerCase();
+    const messages = log.querySelectorAll('.msg.user, .msg.assistant');
+    let matches = 0;
+
+    messages.forEach(message => {
+      const content = (message.dataset.rawText || message.textContent || '').toLowerCase();
+      const matched = !query || content.includes(query);
+      message.classList.toggle('chat-search-hidden', !matched);
+      if (query && matched) matches++;
+    });
+
+    count.textContent = query
+      ? `${matches} ${matches === 1 ? 'match' : 'matches'}`
+      : '';
+  }
+
+  function closeSearch() {
+    input.value = '';
+    filterMessages();
+    panel.hidden = true;
+    toggle.focus();
+  }
+
+  toggle.addEventListener('click', () => {
+    if (panel.hidden) {
+      panel.hidden = false;
+      input.focus();
+    } else {
+      closeSearch();
+    }
+  });
+
+  input.addEventListener('input', filterMessages);
+
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSearch();
+    }
+  });
+
+  clear.addEventListener('click', () => {
+    input.value = '';
+    filterMessages();
+    input.focus();
+  });
+
+  new MutationObserver(filterMessages).observe(log, {
+    childList: true,
+    subtree: true,
+    characterData: true
+  });
+})();
 
 $$('.starter-btn').forEach(btn => btn.addEventListener('click', () => {
   const input = $('#chat-input');

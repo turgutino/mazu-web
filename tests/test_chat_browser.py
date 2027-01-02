@@ -195,3 +195,84 @@ def test_escape_closes_full_mission_report(shortcut_page):
     playwright.expect(report).to_be_visible()
     page.keyboard.press("Escape")
     playwright.expect(report).to_be_hidden()
+def test_chat_message_search_is_case_insensitive(shortcut_page):
+    page = shortcut_page
+
+    page.evaluate("""() => {
+        const log = document.querySelector("#chat-log");
+
+        [
+            ["user", "I found an ERROR in my code"],
+            ["assistant", "Let's fix that error"],
+            ["user", "How do loops work?"],
+        ].forEach(([role, text]) => {
+            const message = document.createElement("div");
+            message.className = `msg ${role}`;
+            message.dataset.rawText = text;
+            message.textContent = text;
+            log.append(message);
+        });
+    }""")
+
+    page.locator("#chat-message-search-toggle").click()
+    page.locator("#chat-message-search-input").fill("error")
+
+    playwright.expect(
+        page.locator("#chat-message-search-count")
+    ).to_have_text("2 matches")
+
+    playwright.expect(
+        page.locator(".msg.chat-search-hidden")
+    ).to_have_count(1)
+
+
+def test_chat_message_search_clear_restores_messages(shortcut_page):
+    page = shortcut_page
+
+    page.evaluate("""() => {
+        const log = document.querySelector("#chat-log");
+
+        ["Python error", "JavaScript tutorial"].forEach(text => {
+            const message = document.createElement("div");
+            message.className = "msg user";
+            message.dataset.rawText = text;
+            message.textContent = text;
+            log.append(message);
+        });
+    }""")
+
+    page.locator("#chat-message-search-toggle").click()
+    page.locator("#chat-message-search-input").fill("Python")
+
+    playwright.expect(
+        page.locator(".msg.chat-search-hidden")
+    ).to_have_count(1)
+
+    page.locator("#chat-message-search-clear").click()
+
+    playwright.expect(
+        page.locator(".msg.chat-search-hidden")
+    ).to_have_count(0)
+
+
+def test_chat_message_search_escape_restores_messages(shortcut_page):
+    page = shortcut_page
+
+    page.evaluate("""() => {
+        const message = document.createElement("div");
+        message.className = "msg user";
+        message.textContent = "Python tutorial";
+        document.querySelector("#chat-log").append(message);
+    }""")
+
+    page.locator("#chat-message-search-toggle").click()
+    page.locator("#chat-message-search-input").fill("Python")
+    page.keyboard.press("Escape")
+
+    playwright.expect(
+        page.locator("#chat-message-search")
+    ).to_be_hidden()
+
+    playwright.expect(
+        page.locator(".msg.chat-search-hidden")
+    ).to_have_count(0)
