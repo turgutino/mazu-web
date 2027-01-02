@@ -70,6 +70,7 @@
 <div id="workspace-body">
 <main>
   <div id="subnav-bar">
+    <button type="button" class="btn ghost small" id="sidebar-toggle" aria-controls="sidebar" aria-expanded="false">Chats</button>
     <nav id="nav">
       <button data-tab="chat" data-group="chat" class="active in-group"><span data-i18n="nav_chat">Chat</span></button>
       <button data-tab="usage" data-group="usage"><span data-i18n="nav_usage">Usage</span></button>
@@ -694,6 +695,26 @@
 </aside>
 </div>
 
+<dialog id="shortcuts-dialog" class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+  <div class="mq-modal-head">
+    <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+    <form method="dialog"><button class="btn ghost small" autofocus>Close</button></form>
+  </div>
+  <dl class="shortcut-list">
+    <div><dt>Search chats</dt><dd><kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>K</kbd></dd></div>
+    <div><dt>Show keyboard shortcuts</dt><dd><kbd>?</kbd></dd></div>
+    <div><dt>Close dialog or popover</dt><dd><kbd>Esc</kbd></dd></div>
+    <div><dt>Send message</dt><dd><kbd>Enter</kbd></dd></div>
+    <div><dt>New line in message</dt><dd><kbd>Shift</kbd> + <kbd>Enter</kbd></dd></div>
+  </dl>
+</dialog>
+<dialog id="mq-report-modal" class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="mq-report-title">
+  <div class="mq-modal-head">
+    <h2 id="mq-report-title" class="mq-modal-title"></h2>
+    <form method="dialog"><button class="btn ghost small mq-modal-close" autofocus>Close</button></form>
+  </div>
+  <pre class="mq-modal-pre"></pre>
+</dialog>
 <script>
 const $ = (sel, root) => (root || document).querySelector(sel);
 const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
@@ -1595,6 +1616,7 @@ async function loadSidebarRecentChats(queryOverride) {
   });
   searchEl.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && searchEl.value) {
+      e.preventDefault();
       searchEl.value = '';
       syncClear();
       loadSidebarRecentChats('');
@@ -1734,27 +1756,10 @@ async function loadMissionQueue() {
 }
 
 function openMissionReportModal(m) {
-  let modal = $('#mq-report-modal');
-  if (!modal) {
-    modal = document.createElement('div');
-    modal.id = 'mq-report-modal';
-    modal.className = 'mq-modal-backdrop';
-    modal.innerHTML = `
-      <div class="mq-modal-box">
-        <div class="mq-modal-head">
-          <span class="mq-modal-title"></span>
-          <button type="button" class="btn ghost small mq-modal-close">Close</button>
-        </div>
-        <pre class="mq-modal-pre"></pre>
-      </div>`;
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal || e.target.closest('.mq-modal-close')) modal.classList.remove('open');
-    });
-    document.body.appendChild(modal);
-  }
+  const modal = $('#mq-report-modal');
   modal.querySelector('.mq-modal-title').textContent = `Mission #${m.id}: ${m.goal}`;
   modal.querySelector('.mq-modal-pre').textContent = m.summary || m.error || '(no output)';
-  modal.classList.add('open');
+  modal.showModal();
 }
 
 $('#mq-add-btn')?.addEventListener('click', async () => {
@@ -1886,11 +1891,66 @@ document.addEventListener('click', (e) => {
     $('#popover-model-btn')?.classList.remove('open');
   }
 });
+const sidebar = $('#sidebar');
+const sidebarToggle = $('#sidebar-toggle');
+function setSidebarOpen(open) {
+  sidebar.classList.toggle('open', open);
+  sidebarToggle.setAttribute('aria-expanded', String(open));
+}
+sidebarToggle.addEventListener('click', () => {
+  setSidebarOpen(!sidebar.classList.contains('open'));
+  if (sidebar.classList.contains('open')) $('#sidebar-chat-search').focus();
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#sidebar, #sidebar-toggle, dialog')) setSidebarOpen(false);
+});
+
+$$('dialog.app-dialog').forEach(dialog => {
+  dialog.addEventListener('click', (e) => {
+    if (e.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+      dialog.close();
+    }
+  });
+});
+
 document.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.defaultPrevented || $('dialog[open]')) return;
   if (e.key === 'Escape') {
-    $('#model-effort-popover')?.classList.remove('open');
-    $('#safety-popover')?.classList.remove('open');
-    $('#safety-trigger')?.classList.remove('open');
+    const popovers = [
+      ['#model-effort-popover', '#model-effort-trigger'],
+      ['#safety-popover', '#safety-trigger'],
+      ['#prune-popover', '#prune-trigger-btn'],
+      ['#runs-compare-popover', '#runs-compare-trigger'],
+    ];
+    let trigger;
+    for (const [panel, button] of popovers) {
+      if ($(panel).classList.contains('open')) {
+        $(panel).classList.remove('open');
+        trigger = $(button);
+      }
+    }
+    $('#popover-model-list').classList.remove('open');
+    $('#popover-model-btn').classList.remove('open');
+    $('#safety-trigger').classList.remove('open');
+    const select = e.target.closest('.cselect-wrap.open');
+    if (select) select.querySelector('.cselect-trigger').focus();
+    else if (trigger) trigger.focus();
+    else if (sidebar.classList.contains('open') && sidebarToggle.offsetWidth) {
+      setSidebarOpen(false);
+      sidebarToggle.focus();
+    }
+    return;
+  }
+  if (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    if (sidebarToggle.offsetWidth) setSidebarOpen(true);
+    $('#sidebar-chat-search').focus();
+  } else if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey &&
+             !e.target.closest('input, textarea, [contenteditable]')) {
+    e.preventDefault();
+    $('#shortcuts-dialog').showModal();
   }
 });
 
@@ -2085,7 +2145,9 @@ $('#auto-approve-toggle')?.addEventListener('change', syncSafetyUI);
 
   $$('select').forEach(enhanceSelect);
   document.addEventListener('click', () => closeAllCustomSelects(null));
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAllCustomSelects(null); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.isComposing && !$('dialog[open]')) closeAllCustomSelects(null);
+  });
 })();
 setTimeout(syncSafetyUI, 100);
 
