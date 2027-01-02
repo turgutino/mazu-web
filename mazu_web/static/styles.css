@@ -2794,3 +2794,62 @@ details.clean-disclosure .disclosure-body { padding: 16px 18px; }
   font-family: var(--font-mono); font-size: 12px; line-height: 1.55;
   color: var(--text); background: var(--bg); white-space: pre-wrap; word-break: break-word;
 }
+
+/* In-chat message search */
+#chat-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 16px;
+}
+
+.chat-message-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  width: 100%;
+}
+
+.chat-message-search[hidden] {
+  display: none;
+}
+
+#chat-message-search-input {
+  min-width: 0;
+  flex: 1;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+#chat-message-search-count {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#chat-message-search-clear {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 22px;
+  cursor: pointer;
+}
+
+#chat-message-search-clear:hover {
+  color: var(--text-strong);
+}
+
+.msg.chat-search-hidden {
+  display: none !important;
+}
+
+@media (max-width: 480px) {
+  #chat-toolbar {
+    padding: 6px 10px;
+  }
+}
