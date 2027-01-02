@@ -1,5 +1,6 @@
 """Optional browser coverage for the actual chat page and Flask event route."""
 
+import re
 from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
@@ -87,3 +88,110 @@ def test_two_tabs_close_without_reconnecting(engine, tmp_path, monkeypatch):
                 browser.close()
                 server.shutdown()
                 thread.join(timeout=5)
+
+
+@pytest.fixture
+def shortcut_page():
+    static = Path(__file__).resolve().parents[1] / "mazu_web" / "static"
+    origin = "http://mazu.test"
+
+    def serve_local(route):
+        url = route.request.url.split("?", 1)[0]
+        if url == f"{origin}/":
+            route.fulfill(path=static / "index.html", content_type="text/html")
+        elif url.startswith(f"{origin}/static/"):
+            asset = (static / url.removeprefix(f"{origin}/static/")).resolve()
+            if static in asset.parents and asset.is_file():
+                route.fulfill(path=asset)
+            else:
+                route.fulfill(status=404)
+        elif url == f"{origin}/api/status":
+            route.fulfill(json={"initialized": True, "root": "/project"})
+        elif url == f"{origin}/api/config":
+            route.fulfill(json={})
+        elif url == f"{origin}/api/chat/sessions":
+            route.fulfill(json=[])
+        elif url.startswith(f"{origin}/api/"):
+            route.fulfill(status=503, json={"error": "offline"})
+        else:
+            route.abort()
+
+    with playwright.sync_playwright() as pw:
+        if not Path(pw.chromium.executable_path).is_file():
+            pytest.skip("Run playwright install chromium")
+        browser = pw.chromium.launch()
+        try:
+            context = browser.new_context(service_workers="block")
+            context.route("**/*", serve_local)
+            page = context.new_page()
+            page.goto(f"{origin}/")
+            yield page
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_question_mark_opens_shortcut_dialog(shortcut_page, theme):
+    page = shortcut_page
+    if page.locator("html").get_attribute("data-theme") != theme:
+        page.locator("#theme-toggle").click()
+    playwright.expect(page.locator("html")).to_have_attribute("data-theme", theme)
+    page.locator("#theme-toggle").focus()
+    page.keyboard.press("?")
+    dialog = page.get_by_role("dialog")
+    playwright.expect(dialog).to_be_visible()
+    playwright.expect(dialog).to_have_attribute("aria-modal", "true")
+    playwright.expect(dialog).to_contain_text(re.compile(r"search", re.I))
+    playwright.expect(dialog).to_contain_text(re.compile(r"\bK\b", re.I))
+    page.keyboard.press("Escape")
+    playwright.expect(dialog).to_be_hidden()
+
+
+@pytest.mark.parametrize("selector", ["#sidebar-chat-search", "#chat-input", "[contenteditable=true]"])
+def test_question_mark_can_be_typed_in_editors(shortcut_page, selector):
+    page = shortcut_page
+    if selector.startswith("["):
+        page.evaluate("""() => {
+            const editor = document.createElement('div');
+            editor.contentEditable = 'true';
+            document.body.append(editor);
+        }""")
+    editor = page.locator(selector)
+    editor.press("?")
+    assert editor.evaluate("el => el.value ?? el.textContent") == "?"
+    playwright.expect(page.get_by_role("dialog")).to_be_hidden()
+
+
+@pytest.mark.parametrize("shortcut", ["Control+k", "Meta+k"])
+@pytest.mark.parametrize("width", [1280, 390])
+def test_search_shortcut_reveals_and_focuses_search(shortcut_page, width, shortcut):
+    page = shortcut_page
+    page.set_viewport_size({"width": width, "height": 800})
+    page.reload()
+    page.locator("#chat-input").focus()
+    page.keyboard.press(shortcut)
+    search = page.locator("#sidebar-chat-search")
+    playwright.expect(search).to_be_focused()
+    playwright.expect(search).to_be_in_viewport()
+    search.click(trial=True, timeout=2000)  # Also check that an overlay isn't covering it.
+
+
+@pytest.mark.parametrize("trigger, popover", [
+    ("#model-effort-trigger", "#model-effort-popover"),
+    ("#safety-trigger", "#safety-popover"),
+])
+def test_escape_closes_composer_popover(shortcut_page, trigger, popover):
+    page = shortcut_page
+    page.locator(trigger).click()
+    playwright.expect(page.locator(popover)).to_be_visible()
+    page.keyboard.press("Escape")
+    playwright.expect(page.locator(popover)).to_be_hidden()
+
+
+def test_escape_closes_full_mission_report(shortcut_page):
+    page = shortcut_page
+    page.evaluate("openMissionReportModal({id: 1, goal: 'Test', summary: 'Full report'})")
+    report = page.get_by_text("Full report", exact=True)
+    playwright.expect(report).to_be_visible()
+    page.keyboard.press("Escape")
+    playwright.expect(report).to_be_hidden()
