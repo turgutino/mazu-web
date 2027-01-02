@@ -2,6 +2,15 @@
 
 All notable changes to `mazu-web` are documented here, newest first.
 
+## 0.6.0 — Multi-Tab SSE Replay, Markdown Export, Keyboard Shortcuts, Code Copy & In-Chat Search (2027-01-02)
+
+- **Resilient Multi-Tab SSE Replay (`ChatEvents`):** Per-session 500-event ring buffer with `Last-Event-ID` / `?since=` resumption, explicit `replay_gap` signaling, `request_id` confirmation race-condition guard across tabs (`409 Conflict` on stale clicks), and optional Playwright two-tab browser tests (PR #4, `@NexusFox88`).
+- **Export Chat as Markdown:** Added `GET /api/chat/sessions/<id>/export` (sanitized attachment filename, `no-store`/`nosniff` headers, strips internal thinking/tool/image blocks) and an accessible `Export .md` button in recent chats (#3, PR #5, `@itshussainsprojects`).
+- **Keyboard Shortcuts & Quick Navigation:** Added `?` shortcuts dialog, `Ctrl+K` / `Cmd+K` chat search focus, and `Esc` modal/popover dismissal with Dark/Light Playwright tests (#7, PR #8, `@Phoenix0531-sudo`).
+- **One-Click Code Block Copy:** Added hover/focus `Copy` button on every fenced code block in assistant responses with streaming-safe `Copied` state (#6, PR #11, `@PolishLithuanianCommonwealth`).
+- **In-Chat Message Search:** Added toggleable case-insensitive message filter bar with live match count and `×` / `Esc` reset (#9, PR #12, `@SAIKRISHNA1329`).
+- **Reliability & Packaging:** Fixed flaky background-thread `git add` race in `test_web_chat_cost.py`, updated dependency floor to `mazu[openai,gemini,documents]>=0.27.0`, and refreshed README badges.
+
 ## 0.5.1 — 1-Command Install, All Providers Bundled & Auto-Open Browser (2026-12-28)
 
 - Bundled `mazu[openai,gemini,documents]>=0.26.0` directly in `mazu-web` dependencies so `pip install mazu-web && mazu-web` works out-of-the-box with DeepSeek, OpenAI, Anthropic, Gemini, and local models.
